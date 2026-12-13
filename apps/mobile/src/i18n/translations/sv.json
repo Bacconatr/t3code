@@ -13459,7 +13459,14 @@
   "3399ff8d8652ca56": "Trådarna stannar i sina nuvarande listor.",
   "4ae50f4e814f3569": "Håll en dators relaterade trådar samlade i trådlistan, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. Tryck länge på en tråd för att lägga till den i en grupp, eller på en grupps rubrik för att byta namn på den eller dela upp den.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " tråd"],
+        "other": [["shown"], " trådar"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -14058,9 +14065,7 @@
   "109d9b2e249f0b3b": "Vissa trådar kunde inte uppdateras",
   "acddde18cffaf642": "Flytta till grupp",
   "3f6d72fd4277b411": "Lägg till i grupp",
-  "1d712cbfb1c36bc6": "Gruppnamn",
   "17a26127d9e6c769": "Skapa grupp",
-  "78b96e6088c4cb45": "Ta bort från grupp",
   "c15e52da0ef2e91b": "Flytta till grupp…",
   "f6781685f0d26730": "Lägg till i grupp…",
   "652e3e4292197762": "Bara när en tråd behöver dig",
@@ -14095,5 +14100,10 @@
   ],
   "c868b348e6b2f4b0": "Ta bort från kön",
   "a8edc9a3b31cf829": "Ta bort från kön?",
-  "eaf3beb8101eccd9": "Inget valt"
+  "eaf3beb8101eccd9": "Inget valt",
+  "3478d2c5732bb6b9": ["Öppna ärenden som väntar på dig: ", ["_gt_1"]],
+  "062c00fb540d00f9": "Alla ärenden är lösta",
+  "07ad163ce4be9b14": "Visar vad agenten väntar på från dig",
+  "fc72a6c85ecd3de4": [["_gt_1"], " öppna"],
+  "2263d9174fc07d1d": "Löst"
 }

@@ -13367,7 +13367,14 @@
   "3399ff8d8652ca56": "Threads stay in their current lists.",
   "4ae50f4e814f3569": "Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Long press a thread to add it to a group, or a group's heading to rename or ungroup it.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -13974,9 +13981,7 @@
   "109d9b2e249f0b3b": "Some threads could not be updated",
   "acddde18cffaf642": "Move to group",
   "3f6d72fd4277b411": "Add to group",
-  "1d712cbfb1c36bc6": "Group name",
   "17a26127d9e6c769": "Create group",
-  "78b96e6088c4cb45": "Remove from group",
   "c15e52da0ef2e91b": "Move to group…",
   "f6781685f0d26730": "Add to group…",
   "652e3e4292197762": "Only when a thread needs you",
@@ -14011,5 +14016,10 @@
   ],
   "c868b348e6b2f4b0": "Remove from queue",
   "a8edc9a3b31cf829": "Remove from queue?",
-  "eaf3beb8101eccd9": "None selected"
+  "eaf3beb8101eccd9": "None selected",
+  "3478d2c5732bb6b9": ["Open items, ", ["_gt_1"], " waiting on you"],
+  "062c00fb540d00f9": "Open items, all resolved",
+  "07ad163ce4be9b14": "Opens what the agent is waiting on you for",
+  "fc72a6c85ecd3de4": [["_gt_1"], " open"],
+  "2263d9174fc07d1d": "Resolved"
 }

@@ -13574,7 +13574,14 @@
   "3399ff8d8652ca56": "As threads continuam nas listas atuais.",
   "4ae50f4e814f3569": "Mantém threads relacionadas de uma máquina juntas na lista de threads, com threads de outros projetos e máquinas. Os agentes dela podem ler e alterar grupos. Ative em cada máquina. Toque e segure uma thread para adicioná-la a um grupo, ou o título de um grupo para renomeá-lo ou desagrupá-lo.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -14181,9 +14188,7 @@
   "109d9b2e249f0b3b": "Não foi possível atualizar algumas threads",
   "acddde18cffaf642": "Mover para o grupo",
   "3f6d72fd4277b411": "Adicionar ao grupo",
-  "1d712cbfb1c36bc6": "Nome do grupo",
   "17a26127d9e6c769": "Criar grupo",
-  "78b96e6088c4cb45": "Remover do grupo",
   "c15e52da0ef2e91b": "Mover para o grupo…",
   "f6781685f0d26730": "Adicionar ao grupo…",
   "652e3e4292197762": "Só quando uma thread precisar de você",
@@ -14218,5 +14223,10 @@
   ],
   "c868b348e6b2f4b0": "Remover da fila",
   "a8edc9a3b31cf829": "Remover da fila?",
-  "eaf3beb8101eccd9": "Nenhuma opção selecionada"
+  "eaf3beb8101eccd9": "Nenhuma opção selecionada",
+  "3478d2c5732bb6b9": ["Pendências que aguardam sua resposta: ", ["_gt_1"]],
+  "062c00fb540d00f9": "Todas as pendências foram resolvidas",
+  "07ad163ce4be9b14": "Mostra o que o agente espera de você",
+  "fc72a6c85ecd3de4": ["Em aberto: ", ["_gt_1"]],
+  "2263d9174fc07d1d": "Resolvida"
 }

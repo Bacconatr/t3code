@@ -13582,7 +13582,14 @@
   "3399ff8d8652ca56": "Los hilos se quedan en sus listas actuales.",
   "4ae50f4e814f3569": "Mantén juntos en la lista de hilos los hilos relacionados de una máquina, con hilos de otros proyectos y máquinas. Sus agentes pueden leer y cambiar los grupos. Actívalo en cada máquina. Mantén pulsado un hilo para añadirlo a un grupo, o el encabezado de un grupo para renombrarlo o desagruparlo.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " hilo"], "other": [["shown"], " hilos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " hilo"],
+        "other": [["shown"], " hilos"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -14201,9 +14208,7 @@
   "109d9b2e249f0b3b": "No se pudieron actualizar algunos hilos",
   "acddde18cffaf642": "Mover a un grupo",
   "3f6d72fd4277b411": "Añadir a un grupo",
-  "1d712cbfb1c36bc6": "Nombre del grupo",
   "17a26127d9e6c769": "Crear grupo",
-  "78b96e6088c4cb45": "Quitar del grupo",
   "c15e52da0ef2e91b": "Mover a un grupo…",
   "f6781685f0d26730": "Añadir a un grupo…",
   "652e3e4292197762": "Solo cuando un hilo te necesita",
@@ -14238,5 +14243,10 @@
   ],
   "c868b348e6b2f4b0": "Quitar de la cola",
   "a8edc9a3b31cf829": "¿Quitar de la cola?",
-  "eaf3beb8101eccd9": "Ninguna opción seleccionada"
+  "eaf3beb8101eccd9": "Ninguna opción seleccionada",
+  "3478d2c5732bb6b9": ["Pendientes que requieren tu atención: ", ["_gt_1"]],
+  "062c00fb540d00f9": "Todos los pendientes están resueltos",
+  "07ad163ce4be9b14": "Muestra lo que el agente espera de ti",
+  "fc72a6c85ecd3de4": ["Pendientes: ", ["_gt_1"]],
+  "2263d9174fc07d1d": "Resuelta"
 }

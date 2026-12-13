@@ -15303,9 +15303,7 @@
   "109d9b2e249f0b3b": "Nie udało się zaktualizować części wątków",
   "acddde18cffaf642": "Przenieś do grupy",
   "3f6d72fd4277b411": "Dodaj do grupy",
-  "1d712cbfb1c36bc6": "Nazwa grupy",
   "17a26127d9e6c769": "Utwórz grupę",
-  "78b96e6088c4cb45": "Usuń z grupy",
   "c15e52da0ef2e91b": "Przenieś do grupy…",
   "f6781685f0d26730": "Dodaj do grupy…",
   "652e3e4292197762": "Tylko gdy wątek Cię potrzebuje",
@@ -15340,5 +15338,10 @@
   ],
   "c868b348e6b2f4b0": "Usuń z kolejki",
   "a8edc9a3b31cf829": "Usuń z kolejki?",
-  "eaf3beb8101eccd9": "Nic nie wybrano"
+  "eaf3beb8101eccd9": "Nic nie wybrano",
+  "3478d2c5732bb6b9": ["Otwarte sprawy czekające na Ciebie: ", ["_gt_1"]],
+  "062c00fb540d00f9": "Wszystkie sprawy rozwiązane",
+  "07ad163ce4be9b14": "Pokazuje, na co agent czeka z Twojej strony",
+  "fc72a6c85ecd3de4": ["Otwarte: ", ["_gt_1"]],
+  "2263d9174fc07d1d": "Rozwiązane"
 }

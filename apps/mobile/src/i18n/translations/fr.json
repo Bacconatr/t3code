@@ -13627,7 +13627,14 @@
   "3399ff8d8652ca56": "Les fils restent dans leurs listes actuelles.",
   "4ae50f4e814f3569": "Garde ensemble dans la liste des fils les fils liés d'une machine, avec des fils d'autres projets et machines. Ses agents peuvent lire et modifier les groupes. Activez-le pour chaque machine. Appuyez longuement sur un fil pour l'ajouter à un groupe, ou sur l'en-tête d'un groupe pour le renommer ou le dégrouper.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " fil"], "other": [["shown"], " fils"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " fil"],
+        "other": [["shown"], " fils"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -14242,9 +14249,7 @@
   "109d9b2e249f0b3b": "Certains fils n’ont pas pu être mis à jour",
   "acddde18cffaf642": "Déplacer vers un groupe",
   "3f6d72fd4277b411": "Ajouter à un groupe",
-  "1d712cbfb1c36bc6": "Nom du groupe",
   "17a26127d9e6c769": "Créer un groupe",
-  "78b96e6088c4cb45": "Retirer du groupe",
   "c15e52da0ef2e91b": "Déplacer vers un groupe…",
   "f6781685f0d26730": "Ajouter à un groupe…",
   "652e3e4292197762": "Seulement quand un fil a besoin de vous",
@@ -14279,5 +14284,10 @@
   ],
   "c868b348e6b2f4b0": "Retirer de la file d’attente",
   "a8edc9a3b31cf829": "Retirer de la file d’attente ?",
-  "eaf3beb8101eccd9": "Aucune sélection"
+  "eaf3beb8101eccd9": "Aucune sélection",
+  "3478d2c5732bb6b9": ["Éléments en attente de votre réponse : ", ["_gt_1"]],
+  "062c00fb540d00f9": "Tous les éléments sont résolus",
+  "07ad163ce4be9b14": "Affiche ce que l’agent attend de vous",
+  "fc72a6c85ecd3de4": [["_gt_1"], " en attente"],
+  "2263d9174fc07d1d": "Résolue"
 }
