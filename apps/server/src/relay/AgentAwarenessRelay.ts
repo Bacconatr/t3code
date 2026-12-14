@@ -1,3 +1,4 @@
+import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
   isListedThreadLineage,
@@ -84,6 +85,7 @@ function isTurnItemPayload(
 
 export function shouldPublishAgentAwarenessEvent(
   event: Pick<OrchestrationV2DomainEvent, "type"> & { readonly payload?: unknown },
+  foreground = false,
 ): boolean {
   if (
     event.type === "thread.created" &&
@@ -139,11 +141,12 @@ export function shouldPublishAgentAwarenessEvent(
     case "provider-session.updated":
     case "provider-session.detached":
     case "provider-turn.updated":
+      return false;
     case "turn-item.updated":
       return (
         isTurnItemPayload(event.payload) &&
-        (turnItemUpdateCanEndBackgroundWork(event.payload) ||
-          turnItemCanChangeUserWait(event.payload))
+        (turnItemCanChangeUserWait(event.payload) ||
+          (!foreground && turnItemUpdateCanEndBackgroundWork(event.payload)))
       );
     case "message.updated":
     case "plan.updated":
@@ -1209,10 +1212,11 @@ export const make = Effect.gen(function* () {
           ),
         ),
       );
+      const isForegroundItem = makeForegroundWorkTracker();
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
-          if (!shouldPublishAgentAwarenessEvent(event)) {
+          if (!shouldPublishAgentAwarenessEvent(event, isForegroundItem(event))) {
             return Effect.void;
           }
           return Effect.logDebug("agent activity publishing queued thread publish", {
