@@ -37,7 +37,6 @@ import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { nativeHeaderScrollEdgeEffects } from "../../native/StackHeader";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
-import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
@@ -174,14 +173,6 @@ function useBotModelSession(environmentId: EnvironmentId, homeThreadId: ThreadId
       option.selection.instanceId === selection?.instanceId &&
       option.selection.model === selection.model,
   );
-  const optionDescriptors = useMemo(
-    () =>
-      resolveProviderOptionDescriptors({
-        capabilities: selectedOption?.capabilities,
-        selections: selection?.options,
-      }),
-    [selectedOption?.capabilities, selection?.options],
-  );
   const session = useMemo(() => {
     const save = async (modelSelection: ModelSelection) => {
       if (pending.current || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
@@ -211,13 +202,13 @@ function useBotModelSession(environmentId: EnvironmentId, homeThreadId: ThreadId
           environmentId,
           projectId: shell.projectId,
           cwd,
-          providerInstanceId: selection.instanceId,
+          ...(canSwitchProvider ? {} : { lockedProviderInstanceId: selection.instanceId }),
           providerGroups,
           selectedModel: selection,
           prompt: "",
           onPromptChange: () => undefined,
           onSelectModel: (option) => void save(withRememberedModelOptions(option.selection)),
-          optionDescriptors,
+          restoreSelection: withRememberedModelOptions,
           onUpdateOptionSelections: (options) => {
             rememberModelOptions(selection.instanceId, selection.model, options);
             void save({ ...selection, options });
@@ -249,7 +240,8 @@ function useBotModelSession(environmentId: EnvironmentId, homeThreadId: ThreadId
     ownerId,
     environmentId,
     providerGroups,
-    optionDescriptors,
+    canSwitchProvider,
+    updateMetadata,
     setRuntimeMode,
     homeThreadId,
   ]);
