@@ -362,14 +362,10 @@ function MarkRead({
   if (!canOperate) return null;
   const markRead = async () => {
     setPending(true);
-    try {
-      await visit({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, visitedAt: time },
-      });
-    } finally {
-      setPending(false);
-    }
+    await visit({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, visitedAt: time },
+    }).finally(() => setPending(false));
   };
   return (
     <Tooltip>

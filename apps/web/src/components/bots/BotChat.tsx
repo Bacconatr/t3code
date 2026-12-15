@@ -158,14 +158,10 @@ function BotHeader(props: {
   const [unarchiving, setUnarchiving] = useState(false);
   const unarchive = async () => {
     setUnarchiving(true);
-    try {
-      await unarchiveThread({
-        environmentId: props.environmentId,
-        input: { threadId: props.bot.homeThreadId },
-      });
-    } finally {
-      setUnarchiving(false);
-    }
+    await unarchiveThread({
+      environmentId: props.environmentId,
+      input: { threadId: props.bot.homeThreadId },
+    }).finally(() => setUnarchiving(false));
   };
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 pr-24">
