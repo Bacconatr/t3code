@@ -5159,6 +5159,18 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    const bots = yield* Bots.BotService;
+    const botRouter = yield* BotRouter.BotRouter;
+    const openItems = yield* OpenItemService.OpenItemService;
+    const computerUse = yield* Effect.serviceOption(DesktopComputerUse);
+    const layerBotServices = Layer.mergeAll(
+      Layer.succeed(Bots.BotService, bots),
+      Layer.succeed(BotRouter.BotRouter, botRouter),
+      Layer.succeed(OpenItemService.OpenItemService, openItems),
+      Option.isSome(computerUse)
+        ? Layer.succeed(DesktopComputerUse, computerUse.value)
+        : Layer.empty,
+    );
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
@@ -5177,7 +5189,7 @@ export const layer = Layer.unwrap(
               ),
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
-              Layer.provide(DefectReporter.layer),
+              Layer.provide(Layer.merge(DefectReporter.layer, layerBotServices)),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.

@@ -3,6 +3,7 @@ import { botNeedsYou } from "@t3tools/client-runtime/state/bot-conversation";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentSummaries } from "../../state/presentation";
@@ -21,7 +22,7 @@ const environmentBotsAtom = Atom.make((get) => {
         get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.bots ===
         true,
       data: Option.getOrNull(AsyncResult.value(result)),
-      error: result._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null,
+      error: result._tag === "Failure" ? result.cause : null,
       isLoading: result._tag === "Initial" || result.waiting,
       refresh: () => appAtomRegistry.refresh(atom),
     };
@@ -57,7 +58,15 @@ export function useBotsNeedsYouCount() {
 }
 
 export function useEnvironmentBots() {
-  return useAtomValue(environmentBotsAtom);
+  const state = useAtomValue(environmentBotsAtom);
+  const resolve = useMessages();
+  return {
+    ...state,
+    queries: state.queries.map((query) => ({
+      ...query,
+      error: query.error === null ? null : formatEnvironmentQueryError(query.error, resolve),
+    })),
+  };
 }
 
 export function refreshEnvironmentBots() {

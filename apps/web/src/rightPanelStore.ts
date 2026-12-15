@@ -579,7 +579,7 @@ const updateThread = (
   state: RightPanelStoreData,
   threadKey: string,
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
-): Pick<RightPanelStoreData, "byThreadKey" | "threadPanelVisibilityByThreadKey"> => {
+): RightPanelStoreData => {
   const current = state.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
   const outstanding = state.openItemIdsByThreadKey[threadKey];
   const byThreadKey = updateThreadStateMap(state.byThreadKey, threadKey, (thread) => {
@@ -609,7 +609,11 @@ const updateThread = (
     );
   }
 
-  return { byThreadKey, threadPanelVisibilityByThreadKey };
+  return {
+    byThreadKey,
+    threadPanelVisibilityByThreadKey,
+    openItemIdsByThreadKey: state.openItemIdsByThreadKey,
+  };
 };
 
 const automaticUpdate = (

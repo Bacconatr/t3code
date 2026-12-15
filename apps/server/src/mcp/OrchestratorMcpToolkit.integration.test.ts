@@ -229,14 +229,13 @@ describe("orchestrator MCP toolkit", () => {
       const layerAdapterRegistry = CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
         transcript,
       ).pipe(Layer.provide(McpProviderSessions.layer));
-      const layerTest = McpHttpServer.layerOrchestratorToolkit
-        .pipe(Layer.provide(layerBotTools))
-        .pipe(
-          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-          Layer.provide(layerAdapterRegistry),
-          Layer.provide(layerProviderRegistry),
-          Layer.provideMerge(layerSupport),
-        );
+      const layerTest = McpHttpServer.layerOrchestratorToolkit.pipe(
+        Layer.provide(layerBotTools),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(layerAdapterRegistry),
+        Layer.provide(layerProviderRegistry),
+        Layer.provideMerge(layerSupport),
+      );
 
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;

@@ -110,6 +110,7 @@ describe("startTimelinePositionRestore", () => {
       citationPending: false,
       releaseForFind: false,
       anchorLastUserMessage: false,
+      onAnchored: () => {},
       onAligned: () => {},
       onLeftEnd: () => {},
       onPositioned: () => {},

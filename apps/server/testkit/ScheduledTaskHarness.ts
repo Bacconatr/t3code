@@ -327,6 +327,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
           runForThread: () => Effect.succeed({ status: "no-script" as const }),
         }),
         Layer.succeed(TextGeneration.TextGeneration, {
+          generateBotRoute: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
           generateCommitMessage: () => Effect.die("unused"),
           generatePrContent: () => Effect.die("unused"),
@@ -362,6 +363,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
       : Layer.succeed(Scheduler.Scheduler, Scheduler.Scheduler.of(options.scheduler));
 
   const base = Layer.mergeAll(
+    NodeServices.layer,
     layerDatabase,
     layerScheduler,
     layerThreadLaunch,

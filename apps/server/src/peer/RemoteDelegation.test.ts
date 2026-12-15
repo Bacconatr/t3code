@@ -892,64 +892,63 @@ const makeLaptop = (
         remoteUrl: "git@github.com:acme/app.git",
       },
     };
-    const layerHere = McpHttpServer.layerOrchestratorToolkit
-      .pipe(Layer.provide(layerBotTools))
-      .pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provideMerge(
-          RemoteDelegation.layer.pipe(
-            Layer.provide(
-              Layer.effect(
-                ThreadManagement.ThreadManagementService,
-                Effect.gen(function* () {
-                  const threads = yield* ThreadManagement.ThreadManagementService;
-                  return {
-                    ...threads,
-                    getThreadEventSequence: (threadId: ThreadId) =>
-                      beforeFollow.pipe(Effect.andThen(threads.getThreadEventSequence(threadId))),
-                  };
+    const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
+      Layer.provide(layerBotTools),
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(
+        RemoteDelegation.layer.pipe(
+          Layer.provide(
+            Layer.effect(
+              ThreadManagement.ThreadManagementService,
+              Effect.gen(function* () {
+                const threads = yield* ThreadManagement.ThreadManagementService;
+                return {
+                  ...threads,
+                  getThreadEventSequence: (threadId: ThreadId) =>
+                    beforeFollow.pipe(Effect.andThen(threads.getThreadEventSequence(threadId))),
+                };
+              }),
+            ),
+          ),
+          Layer.provideMerge(PeerForwarding.layer),
+          Layer.provide(
+            Layer.effect(
+              ProjectService.ProjectService,
+              Effect.map(ProjectService.ProjectService, (real) =>
+                ProjectService.ProjectService.of({
+                  ...real,
+                  getById: () => Effect.succeedSome(laptopProject),
                 }),
               ),
             ),
-            Layer.provideMerge(PeerForwarding.layer),
-            Layer.provide(
-              Layer.effect(
-                ProjectService.ProjectService,
-                Effect.map(ProjectService.ProjectService, (real) =>
-                  ProjectService.ProjectService.of({
-                    ...real,
-                    getById: () => Effect.succeedSome(laptopProject),
-                  }),
-                ),
-              ),
-            ),
-            Layer.provide(
-              Layer.effect(
-                RepositoryIdentityResolver.RepositoryIdentityResolver,
-                Effect.map(RepositoryIdentityResolver.RepositoryIdentityResolver, (real) =>
-                  RepositoryIdentityResolver.RepositoryIdentityResolver.of({
-                    ...real,
-                    resolve: (cwd) =>
-                      Effect.succeed(cwd === "/home/me/app" ? laptopRepoIdentity : null),
-                  }),
-                ),
+          ),
+          Layer.provide(
+            Layer.effect(
+              RepositoryIdentityResolver.RepositoryIdentityResolver,
+              Effect.map(RepositoryIdentityResolver.RepositoryIdentityResolver, (real) =>
+                RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+                  ...real,
+                  resolve: (cwd) =>
+                    Effect.succeed(cwd === "/home/me/app" ? laptopRepoIdentity : null),
+                }),
               ),
             ),
           ),
         ),
-        Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
-        Layer.provide(FetchHttpClient.layer),
-        Layer.provide(Layer.succeedContext(linking)),
-        Layer.provide(NodeCrypto.layer),
-        Layer.provideMerge(layerThreads),
-        Layer.provide(
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-remote-delegation-laptop-" }).pipe(
-            Layer.provide(NodeServices.layer),
-          ),
+      ),
+      Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Layer.succeedContext(linking)),
+      Layer.provide(NodeCrypto.layer),
+      Layer.provideMerge(layerThreads),
+      Layer.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-remote-delegation-laptop-" }).pipe(
+          Layer.provide(NodeServices.layer),
         ),
-        Layer.provide(NodeServices.layer),
-        Layer.fresh,
-      );
+      ),
+      Layer.provide(NodeServices.layer),
+      Layer.fresh,
+    );
     const here = yield* Layer.build(layerHere);
     const server = Context.get(here, McpServer.McpServer);
     return {

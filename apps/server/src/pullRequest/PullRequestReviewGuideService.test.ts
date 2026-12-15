@@ -212,6 +212,7 @@ const makeService = (input: {
       ],
     });
     const textGeneration = TextGeneration.TextGeneration.of({
+      generateBotRoute: () => Effect.die("unused"),
       generateTranscriptionPostProcessing: () => Effect.die("unused"),
       generateCommitMessage: () => Effect.die("unused"),
       generatePrContent: () => Effect.die("unused"),

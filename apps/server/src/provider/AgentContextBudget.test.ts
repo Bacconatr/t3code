@@ -302,12 +302,11 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadIssueService.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
-const layerAdvertisedTools = McpHttpServer.layerTools
-  .pipe(Layer.provide(layerBotTools))
-  .pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(layerPeersAndHandoff),
-  );
+const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
+  Layer.provide(layerBotTools),
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provide(layerPeersAndHandoff),
+);
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
 

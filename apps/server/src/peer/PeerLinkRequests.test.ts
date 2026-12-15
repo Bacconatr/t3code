@@ -144,24 +144,23 @@ const makeLaptop = Effect.gen(function* () {
     Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
     Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
   );
-  const layerHere = McpHttpServer.layerOrchestratorToolkit
-    .pipe(Layer.provide(layerBotTools))
-    .pipe(
-      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      Layer.provideMerge(PeerLinkRequests.layer),
-      Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
-      Layer.provide(FetchHttpClient.layer),
-      Layer.provide(Layer.succeedContext(linking)),
-      Layer.provide(NodeCrypto.layer),
-      Layer.provideMerge(layerThreads),
-      Layer.provide(
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-link-requests-" }).pipe(
-          Layer.provide(NodeServices.layer),
-        ),
+  const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
+    Layer.provide(layerBotTools),
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provideMerge(PeerLinkRequests.layer),
+    Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeedContext(linking)),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provideMerge(layerThreads),
+    Layer.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-link-requests-" }).pipe(
+        Layer.provide(NodeServices.layer),
       ),
-      Layer.provide(NodeServices.layer),
-      Layer.fresh,
-    );
+    ),
+    Layer.provide(NodeServices.layer),
+    Layer.fresh,
+  );
   const here = yield* Layer.build(layerHere);
   const server = Context.get(here, McpServer.McpServer);
   return {

@@ -214,12 +214,11 @@ const layerThreadServer = (options: CoreSupportOptions = {}) =>
   );
 
 const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
-  McpHttpServer.layerOrchestratorToolkit
-    .pipe(Layer.provide(layerBotTools))
-    .pipe(
-      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      Layer.provide(layerCoreSupport(options)),
-    );
+  McpHttpServer.layerOrchestratorToolkit.pipe(
+    Layer.provide(layerBotTools),
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(layerCoreSupport(options)),
+  );
 
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {
