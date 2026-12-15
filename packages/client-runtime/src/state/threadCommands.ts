@@ -89,6 +89,7 @@ export type LoadEarlierThreadHistoryInput = {
   readonly conversationOnly?: boolean;
   readonly detach?: boolean;
   readonly gapSeamItemId?: string;
+  readonly throughStart?: boolean;
   readonly runId?: RunId | null;
 };
 
@@ -168,7 +169,8 @@ export function createThreadEnvironmentAtoms<R, E>(
       input.detach === undefined &&
         input.gapSeamItemId === undefined &&
         input.conversationOnly === undefined &&
-        input.runId === undefined
+        input.runId === undefined &&
+        input.throughStart === undefined
         ? undefined
         : {
             ...(input.conversationOnly === undefined
@@ -177,6 +179,7 @@ export function createThreadEnvironmentAtoms<R, E>(
             ...(input.detach === undefined ? {} : { detach: input.detach }),
             ...(input.gapSeamItemId === undefined ? {} : { gapSeamItemId: input.gapSeamItemId }),
             ...(input.runId === undefined ? {} : { runId: input.runId }),
+            ...(input.throughStart === undefined ? {} : { throughStart: input.throughStart }),
           },
     );
   });
