@@ -360,6 +360,7 @@ function ThreadListSelectionBar(props: {
   readonly onDelete: () => void;
   readonly onGroup?: (() => void) | undefined;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const { colorScheme } = useControlTheme();
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
@@ -383,12 +384,15 @@ function ThreadListSelectionBar(props: {
       setCustomSnoozeOpen(true);
       return;
     }
-    const selection = resolveThreadListSnoozeMenuSelection({
-      event,
-      displayedPresets: props.snoozePresets,
-      now: new Date(),
-      presets: props.snoozePresetSettings,
-    });
+    const selection = resolveThreadListSnoozeMenuSelection(
+      {
+        event,
+        displayedPresets: props.snoozePresets,
+        now: new Date(),
+        presets: props.snoozePresetSettings,
+      },
+      m,
+    );
     if (selection._tag === "selected") {
       props.onSnooze(selection.preset.snoozedUntil);
     } else if (selection._tag === "expired") {

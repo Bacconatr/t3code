@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { select, useGT } from "gt-react";
+import { select, useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -25,9 +25,10 @@ export function PullRequestNumberLink({
   showIcon?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const openLink = useOpenLink(threadRef);
   const host = sourceControlClients.get(detail.provider);
-  const openLabel = openOnHostText ?? openOnHostLabel(host);
+  const openLabel = openOnHostText ?? openOnHostLabel(host, m);
   const open = (event: MouseEvent) => {
     event.stopPropagation();
     void openLink(detail.url, { event }).catch(console.error);

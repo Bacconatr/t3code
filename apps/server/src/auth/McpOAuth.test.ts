@@ -1,20 +1,18 @@
+import * as TestClock from "effect/testing/TestClock";
+import * as Duration from "effect/Duration";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  type AuthMcpClientAccess,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
-  type AuthMcpClientAccess,
   type EnvironmentCloudLinkStateResult,
   EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Duration from "effect/Duration";
-import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
@@ -57,6 +55,30 @@ const notLinked: EnvironmentCloudLinkStateResult = {
   relayIssuer: null,
   publishAgentActivity: false,
 };
+const layerCloudLinkState = (linkState: EnvironmentCloudLinkStateResult) => {
+  const unused = (method: string) =>
+    Effect.die(`CloudLink.${method} is not used in McpOAuth tests`);
+  return Layer.succeed(
+    CloudLink.CloudLink,
+    CloudLink.CloudLink.of({
+      linkProof: () => unused("linkProof"),
+      applyRelayConfig: () => unused("applyRelayConfig"),
+      linkState: () => Effect.succeed(linkState),
+      unlink: () => unused("unlink"),
+      updatePreferences: () => unused("updatePreferences"),
+      updateLiveActivityPreference: () => unused("updateLiveActivityPreference"),
+      answerHealthRequest: () => unused("answerHealthRequest"),
+      mintCredential: () => unused("mintCredential"),
+      reconcileDesiredLinkIfStillDesired: () => unused("reconcileDesiredLinkIfStillDesired"),
+      linkFromHostRequest: () => unused("linkFromHostRequest"),
+      registerManagedTunnelRecovery: () => unused("registerManagedTunnelRecovery"),
+      recoverManagedTunnel: () => unused("recoverManagedTunnel"),
+      startManagedTunnelIfOriginConfirmed: () => unused("startManagedTunnelIfOriginConfirmed"),
+      releaseManagedTunnelOnShutdown: () => unused("releaseManagedTunnelOnShutdown"),
+    }),
+  );
+};
+
 const makeLayerRoutes = (
   capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
   linkState: EnvironmentCloudLinkStateResult,
@@ -71,9 +93,7 @@ const makeLayerRoutes = (
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
           Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(
-            Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
-          ),
+          Layer.provide(layerCloudLinkState(linkState)),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -88,7 +108,6 @@ const makeLayerRoutes = (
         Layer.provideMerge(Etag.layerWeak),
       ),
     ),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -115,26 +134,22 @@ const withRoutes = <A, E>(
   linkState = notLinked,
 ) =>
   Effect.gen(function* () {
-    const random = yield* SecureRandom.SecureRandom;
     const clock = yield* Clock.Clock;
-    const context = Context.make(SecureRandom.SecureRandom, random).pipe(
-      Context.add(Clock.Clock, clock),
-    );
     let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
     const layerRoutes = makeLayerRoutes((auth) => {
       routerAuth = auth;
-    }, linkState).pipe(Layer.provide(Layer.succeed(Clock.Clock, clock)));
+    }, linkState).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
         Effect.gen(function* () {
-          const handler: Handler = (request) => Effect.promise(() => web.handler(request, context));
+          const handler: Handler = (request) => Effect.promise(() => web.handler(request));
           yield* handler(at("/.well-known/oauth-authorization-server"));
           return yield* use(handler, routerAuth!);
         }),
       (web) => Effect.promise(() => web.dispose()),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>);
 
@@ -362,7 +377,7 @@ it.effect("registers loopback and https clients and never redirects for an unver
   ),
 );
 
-it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
+it.effect("signs in with a pairing code and issues a token only /mcp accepts", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -605,7 +620,7 @@ it.effect.each([
   ),
 );
 
-it.live("issues no session for a sign-in approved before all other sessions were revoked", () =>
+it.effect("issues no session for a sign-in approved before all other sessions were revoked", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -675,7 +690,7 @@ it.effect("allows only one concurrent refresh and revokes the old access token",
   ),
 );
 
-it.live.each(["https://bot.example/oauth/callback", "claude://claude.ai/mcp-auth-callback/sdk"])(
+it.effect.each(["https://bot.example/oauth/callback", "claude://claude.ai/mcp-auth-callback/sdk"])(
   "signs in a client with exact callback %s and optional client secret",
   (callbackUrl) =>
     withRoutes((handler, auth) =>
@@ -747,7 +762,7 @@ it.live.each(["https://bot.example/oauth/callback", "claude://claude.ai/mcp-auth
     ),
 );
 
-it.live.each([REDIRECT, "claude://claude.ai/mcp-auth-callback/sdk"])(
+it.effect.each([REDIRECT, "claude://claude.ai/mcp-auth-callback/sdk"])(
   "rejects wrong PKCE, client and redirect bindings for %s and spends the code",
   (redirect) =>
     withRoutes((handler, auth) =>
@@ -793,7 +808,7 @@ it.live.each([REDIRECT, "claude://claude.ai/mcp-auth-callback/sdk"])(
     ),
 );
 
-it.live(
+it.effect(
   "denies and refuses codes bound to another client's key or without the scopes it grants",
   () =>
     withRoutes((handler, auth) =>
@@ -870,7 +885,7 @@ it.live(
     ),
 );
 
-it.live("an app approval code approves only an app sign-in, at its own level", () =>
+it.effect("an app approval code approves only an app sign-in, at its own level", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -997,7 +1012,7 @@ it.effect(
     }),
 );
 
-it.live("one-click approves only access the browser session holds the scopes for", () =>
+it.effect("one-click approves only access the browser session holds the scopes for", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
