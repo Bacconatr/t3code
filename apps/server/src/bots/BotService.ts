@@ -37,6 +37,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { isTerminalRunStatus } from "../orchestration-v2/ThreadManagementService.ts";
 import { ServerConfig } from "../config.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 
@@ -403,7 +404,9 @@ export const layer = Layer.effect(
       AND i.status = 'completed'
       AND (json_extract(i.payload_json, '$.exitCode') IS NULL
         OR json_extract(i.payload_json, '$.exitCode') = 0)
-      AND json_extract(i.payload_json, '$.input') LIKE '%dm-send%'
+      AND CASE WHEN json_valid(i.payload_json)
+        THEN instr(json_extract(i.payload_json, '$.input'), 'dm-send') > 0
+        ELSE 0 END
     `;
 
     const readLastReply = (homeThreadId: ThreadId) =>
@@ -470,23 +473,21 @@ export const layer = Layer.effect(
     );
 
     const readHomeThreadState = (threadId: ThreadId) =>
-      sql<{ readonly archived_at: string | null }>`
-        SELECT archived_at FROM orchestration_v2_projection_threads
+      sql<{ readonly archived_at: string | null; readonly queue_held: number }>`
+        SELECT archived_at, EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs
+          WHERE thread_id = ${threadId} AND status = 'queued'
+            AND json_extract(payload_json, '$.queueHeld') IS 1
+        ) AS queue_held
+        FROM orchestration_v2_projection_threads
         WHERE thread_id = ${threadId} AND deleted_at IS NULL
       `.pipe(
         Effect.map((rows) => ({
           homeThreadMissing: rows.length === 0,
           homeThreadArchived: rows[0]?.archived_at != null,
+          ...(rows[0]?.queue_held === 1 ? { homeThreadQueueHeld: true } : {}),
         })),
       );
-
-    const isThreadQueueHeld = (threadId: ThreadId) =>
-      sql<{ readonly found: number }>`
-        SELECT 1 AS found FROM orchestration_v2_projection_runs
-        WHERE thread_id = ${threadId} AND status = 'queued'
-          AND json_extract(payload_json, '$.queueHeld') IS 1
-        LIMIT 1
-      `.pipe(Effect.map((rows) => rows.length > 0));
 
     const scheduleIdsFor = (config: BotConfigFile) =>
       sql<{ readonly task_id: string }>`
@@ -548,8 +549,8 @@ export const layer = Layer.effect(
       Effect.catchCause(() => Effect.succeed([])),
     );
 
-    const get = (input: BotGetInput) =>
-      Effect.gen(function* () {
+    const get = Effect.fn("BotService.get")(
+      function* (input: BotGetInput) {
         if (!BOT_ID.test(input.botId)) {
           return yield* new BotError({ message: `Unknown bot ${input.botId}` });
         }
@@ -565,16 +566,19 @@ export const layer = Layer.effect(
           workers: yield* listWorkers(config.homeThreadId, sideThreadIds),
           slackDms: yield* readSlackDms(botDir),
         };
-      }).pipe(
-        Effect.mapError((cause) =>
-          isBotError(cause)
-            ? cause
-            : new BotError({ message: `Cannot read bot ${input.botId}`, cause }),
+      },
+      (effect, input) =>
+        effect.pipe(
+          Effect.mapError((cause) =>
+            isBotError(cause)
+              ? cause
+              : new BotError({ message: `Cannot read bot ${input.botId}`, cause }),
+          ),
         ),
-      );
+    );
 
-    const readBot = (id: string, botDir: string) =>
-      Effect.gen(function* () {
+    const readBot = Effect.fn("BotService.readBot")(
+      function* (id: string, botDir: string) {
         const configPath = path.join(botDir, "bot.json");
         const config = yield* fileSystem
           .readFileString(configPath)
@@ -587,17 +591,19 @@ export const layer = Layer.effect(
           paused: isPaused(config, yield* Clock.currentTimeMillis),
           ...(config.pausedUntil === undefined ? {} : { pausedUntil: config.pausedUntil }),
           ...(yield* readHomeThreadState(config.homeThreadId)),
-          ...((yield* isThreadQueueHeld(config.homeThreadId)) ? { homeThreadQueueHeld: true } : {}),
           lastReply: yield* readLastReply(config.homeThreadId),
         };
         return Option.some(bot);
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Skipping unreadable bot", { id, cause }).pipe(
-            Effect.as(Option.none<BotSummary>()),
+      },
+      (effect, id) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Skipping unreadable bot", { id, cause }).pipe(
+              Effect.as(Option.none<BotSummary>()),
+            ),
           ),
         ),
-      );
+    );
 
     const list = Effect.fn("BotService.list")(function* () {
       const entries = yield* readBotIds().pipe(
@@ -752,8 +758,8 @@ export const layer = Layer.effect(
       ),
     );
 
-    const isHomeThreadPaused = (threadId: ThreadId) =>
-      Effect.gen(function* () {
+    const isHomeThreadPaused = Effect.fn("BotService.isHomeThreadPaused")(
+      function* (threadId: ThreadId) {
         const now = yield* Clock.currentTimeMillis;
         for (const id of yield* readBotIds()) {
           const configPath = path.join(botsDir, id, "bot.json");
@@ -767,13 +773,16 @@ export const layer = Layer.effect(
           if (config.homeThreadId === threadId && isPaused(config, now)) return true;
         }
         return false;
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Cannot check bot home pause", { threadId, cause }).pipe(
-            Effect.as(true),
+      },
+      (effect, threadId) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Cannot check bot home pause", { threadId, cause }).pipe(
+              Effect.as(true),
+            ),
           ),
         ),
-      );
+    );
 
     const notifyOwner = Effect.fn("BotService.notifyOwner")(function* (
       threadId: ThreadId | undefined,
@@ -784,7 +793,7 @@ export const layer = Layer.effect(
       }
       const notification = yield* decodeOwnerNotification(input).pipe(
         Effect.mapError(
-          () => new BotError({ message: "The notification title or body is invalid." }),
+          (cause) => new BotError({ message: "The notification title or body is invalid.", cause }),
         ),
       );
       const shell = yield* orchestrator
@@ -818,15 +827,16 @@ export const layer = Layer.effect(
     const setScheduleIdsEnabled = (ids: ReadonlyArray<ScheduledTaskId>, enabled: boolean) =>
       Effect.forEach(ids, (id) => setBotScheduleEnabled(id, enabled), { discard: true });
 
-    const setPaused = (input: BotSetPausedInput, onlyIfExpired = false) =>
-      Effect.gen(function* () {
+    const setPaused = Effect.fn("BotService.setPaused")(
+      function* (input: BotSetPausedInput & { readonly onlyIfExpired?: boolean }) {
         if (!BOT_ID.test(input.botId)) {
           return yield* new BotError({ message: `Unknown bot ${input.botId}` });
         }
         const configPath = path.join(botsDir, input.botId, "bot.json");
         const raw = yield* fileSystem.readFileString(configPath);
         const config = yield* decodeBotConfig(raw);
-        if (onlyIfExpired && !isPauseExpired(config, yield* Clock.currentTimeMillis)) return {};
+        if (input.onlyIfExpired && !isPauseExpired(config, yield* Clock.currentTimeMillis))
+          return {};
         const writePauseFields = (fields: Record<string, unknown> | null) =>
           writeBotPauseFields(configPath, fields).pipe(
             Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -908,21 +918,24 @@ export const layer = Layer.effect(
           ),
         );
         return {};
-      }).pipe(
-        Effect.uninterruptible,
-        Effect.provideService(BotSchedulePauseTransition, true),
-        scheduledTasks.withBotPauseLock,
-        Effect.tap(() => refreshHomeThreadIds()),
-        Effect.tap(() => PubSub.publish(changes, {})),
-        Effect.mapError((cause) =>
-          isBotError(cause)
-            ? cause
-            : new BotError({
-                message: `Cannot ${input.paused ? "pause" : "resume"} bot ${input.botId}`,
-                cause,
-              }),
+      },
+      (effect, input) =>
+        effect.pipe(
+          Effect.uninterruptible,
+          Effect.provideService(BotSchedulePauseTransition, true),
+          scheduledTasks.withBotPauseLock,
+          Effect.tap(() => refreshHomeThreadIds()),
+          Effect.tap(() => PubSub.publish(changes, {})),
+          Effect.mapError((cause) =>
+            isBotError(cause)
+              ? cause
+              : new BotError({
+                  message: `Cannot ${input.paused ? "pause" : "resume"} bot ${input.botId}`,
+                  cause,
+                }),
+          ),
         ),
-      );
+    );
 
     const restoreExpiredPauses = Effect.gen(function* () {
       const ids = yield* readBotIds();
@@ -947,7 +960,7 @@ export const layer = Layer.effect(
             );
             if (config === null) return;
             if (isPauseExpired(config, yield* Clock.currentTimeMillis)) {
-              yield* setPaused({ botId, paused: false }, true);
+              yield* setPaused({ botId, paused: false, onlyIfExpired: true });
             }
           }).pipe(
             Effect.catchCause((cause) =>
@@ -978,7 +991,10 @@ export const layer = Layer.effect(
           if (
             (event.type === "thread.archived" ||
               event.type === "thread.unarchived" ||
-              event.type === "thread.deleted") &&
+              event.type === "thread.deleted" ||
+              (event.type === "run.updated" &&
+                (isTerminalRunStatus(event.payload.status) ||
+                  (event.payload.status === "queued" && event.payload.queueHeld !== undefined)))) &&
             (yield* isHomeThread(event.threadId))
           ) {
             yield* PubSub.publish(changes, {});

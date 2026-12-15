@@ -1,38 +1,43 @@
 import {
-  botThreadShellStatus,
-  mainViewEntries,
+  mainViewSearchDetail,
+  mainViewEntryDetail,
+  mainViewThreadRef,
   type MainViewBotEntry,
 } from "@t3tools/client-runtime/state/bot-conversation";
-import { countOpenItems } from "@t3tools/client-runtime/state/open-items";
+import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { n, part, plural, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useGT, useMessages } from "gt-react";
+import { ArrowLeftIcon, InboxIcon, MessagesSquareIcon } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { startNewThreadFromContext } from "../../lib/chatThreadActions";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import { useProjects } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import Sidebar from "../Sidebar";
 import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "../sidebar/routeReveal";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SidebarGroup, useSidebar } from "../ui/sidebar";
 import { BotAvatar } from "./BotAvatar";
 import { useBotsData } from "./BotsDataProvider";
 import { BotsState } from "./BotsState";
-import { parseBotsSearch, resolveBotSelection } from "./botNavigation";
+import { parseBotsSearch, pinnedThreadDestination, resolveBotSelection } from "./botNavigation";
+import { useBotsInbox } from "./useEnvironmentBots";
 
 export function BotsSidebar() {
   const gt = useGT();
   const { bots, queries } = useBotsData();
   const { environments } = useEnvironments();
-  const threads = useThreadShells();
+  const inbox = useBotsInbox();
   const projects = useProjects();
   const newThreadContext = useHandleNewThread();
   const navigate = useNavigate();
@@ -49,62 +54,94 @@ export function BotsSidebar() {
   const closeMobileSidebar = () => {
     if (isMobile) setOpenMobile(false);
   };
-  const allEntries = mainViewEntries({ threads, bots });
-  const needsYouCount = allEntries.filter((entry) => entry.attention === "needs-you").length;
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  const needsYouCount = inbox["needs-you"].length;
   const searchQuery = query.trim().toLocaleLowerCase();
-  const entries =
-    searchQuery.length === 0
-      ? allEntries
-      : allEntries.filter((entry) =>
-          entry.kind === "bot"
-            ? entry.bot.name.toLocaleLowerCase().includes(searchQuery) ||
-              entry.bot.id.toLocaleLowerCase().includes(searchQuery)
-            : entry.thread.title.toLocaleLowerCase().includes(searchQuery),
-        );
-  const refreshByEnvironment = new Map(
-    queries.map((entry) => [entry.environmentId, entry.refresh]),
-  );
   const labelByEnvironment = new Map(
     environments.map((entry) => [entry.environmentId, entry.label]),
   );
+  const projectNames = new Map(
+    projects.map((project) => [
+      projectKey({ environmentId: project.environmentId, projectId: project.id }),
+      project.title,
+    ]),
+  );
+  const results = searchQuery
+    ? inbox.entries.flatMap((entry) => {
+        const ref = mainViewThreadRef(entry);
+        const shell = entry.kind === "bot" ? entry.shell : entry.thread;
+        const project = shell ? projectNames.get(projectKey(shell)) : undefined;
+        const environment = labelByEnvironment.get(ref.environmentId);
+        const detail = mainViewSearchDetail(entry, searchQuery, [project, environment]);
+        if (detail === null) return [];
+        const question = shell?.openItems.find(
+          (item) => item.status === "open" && item.title === detail,
+        );
+        return [
+          { entry, ref, key: threadKey(ref), question, detail: detail || project, environment },
+        ];
+      })
+    : [];
+  const activeIndex = Math.max(
+    0,
+    results.findIndex((result) => result.key === highlightKey),
+  );
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    setHighlightKey(null);
+  };
+  const choose = (result: (typeof results)[number]) => {
+    const { entry, ref } = result;
+    useSearchQueryHistoryStore.getState().remember(query);
+    changeQuery("");
+    closeMobileSidebar();
+    if (result.question) useRightPanelStore.getState().open(ref, "open-items");
+    const hash = result.question?.id ?? "";
+    if (entry.kind === "bot") {
+      void navigate({ to: "/bots", search: { env: entry.environmentId, bot: entry.bot.id }, hash });
+    } else {
+      void navigate({ ...pinnedThreadDestination(ref), hash });
+    }
+  };
 
   return (
     <Sidebar
       routeReveal={routeReveal}
       mainView={{
         searching: searchQuery.length > 0,
-        items: entries.map((entry) =>
-          entry.kind === "thread"
-            ? { thread: entry.thread, needsYou: entry.attention === "needs-you" }
-            : {
-                botRow: (
-                  <BotListItem
-                    key={`bot:${entry.environmentId}:${entry.bot.id}`}
-                    entry={entry}
-                    selected={
-                      selected?.environmentId === entry.environmentId &&
-                      selected.bot.id === entry.bot.id
-                    }
-                    environmentLabel={
-                      environments.length > 1
-                        ? labelByEnvironment.get(entry.environmentId)
-                        : undefined
-                    }
-                    refresh={refreshByEnvironment.get(entry.environmentId)}
-                    onSelect={() => {
-                      closeMobileSidebar();
-                      void navigate({
-                        to: "/bots",
-                        search: { env: entry.environmentId, bot: entry.bot.id },
-                      });
-                    }}
-                  />
-                ),
-              },
-        ),
+        items: searchQuery
+          ? []
+          : inbox.activity.map((entry) =>
+              entry.kind === "thread"
+                ? { thread: entry.thread, needsYou: entry.attention === "needs-you" }
+                : {
+                    botRow: (
+                      <BotListItem
+                        key={`bot:${entry.environmentId}:${entry.bot.id}`}
+                        entry={entry}
+                        selected={
+                          selected?.environmentId === entry.environmentId &&
+                          selected.bot.id === entry.bot.id
+                        }
+                        environmentLabel={
+                          environments.length > 1
+                            ? labelByEnvironment.get(entry.environmentId)
+                            : undefined
+                        }
+                        onSelect={() => {
+                          closeMobileSidebar();
+                          void navigate({
+                            to: "/bots",
+                            search: { env: entry.environmentId, bot: entry.bot.id },
+                          });
+                        }}
+                      />
+                    ),
+                  },
+            ),
         fixedHeader: (
           <SidebarGroup>
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="mb-2 grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)] items-center justify-between gap-1">
               <Button
                 variant="ghost"
                 size="sm"
@@ -114,11 +151,21 @@ export function BotsSidebar() {
                 }}
               >
                 <ArrowLeftIcon />
-                {gt`Threads`}
+                <span className="truncate">{gt`Threads`}</span>
               </Button>
-              <span className="min-w-0 truncate text-sm font-medium">
-                {needsYouCount > 0 ? gt`Bots · ${{ count: needsYouCount }} need you` : gt`Bots`}
-              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  changeQuery("");
+                  closeMobileSidebar();
+                  void navigate({ to: "/bots", search: {} });
+                }}
+              >
+                <InboxIcon />
+                <span className="truncate">{gt`Inbox`}</span>
+                {needsYouCount > 0 ? <Badge size="sm">{needsYouCount}</Badge> : null}
+              </Button>
             </div>
             <SidebarThreadHeader
               hasProjects={projects.length > 0}
@@ -143,22 +190,98 @@ export function BotsSidebar() {
               searchInputRef={searchInputRef}
               searchQuery={query}
               searchLabel={gt`Search bots and threads`}
-              onSearchQueryChange={setQuery}
+              onSearchQueryChange={changeQuery}
               onSearchKeyDown={(event) => {
-                if (event.key === "Escape" && query.length > 0) {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Escape" && query) {
                   event.preventDefault();
-                  setQuery("");
+                  event.stopPropagation();
+                  changeQuery("");
+                  return;
+                }
+                if (!results.length) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  choose(results[activeIndex]!);
+                } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  const step = event.key === "ArrowDown" ? 1 : -1;
+                  const index = (activeIndex + step + results.length) % results.length;
+                  setHighlightKey(results[index]!.key);
+                  event.currentTarget.ownerDocument
+                    .getElementById(`sidebar-thread-search-result-${index}`)
+                    ?.scrollIntoView({ block: "nearest" });
                 }
               }}
               isSearching={query.length > 0}
-              searchResultCount={0}
-              activeSearchResultIndex={0}
-              onClearSearch={() => setQuery("")}
+              searchResultCount={results.length}
+              activeSearchResultIndex={activeIndex}
+              onClearSearch={() => changeQuery("")}
             />
           </SidebarGroup>
         ),
         states: (
           <>
+            {searchQuery ? (
+              <SidebarGroup>
+                {results.length === 0 ? (
+                  <p
+                    role="status"
+                    className="py-6 text-center text-xs text-sidebar-muted-foreground"
+                  >{gt`No matches found`}</p>
+                ) : (
+                  <ul
+                    id="sidebar-thread-search-results"
+                    role="listbox"
+                    aria-label={gt`Search bots and threads`}
+                    className="flex flex-col gap-0.5"
+                  >
+                    {results.map((result, index) => {
+                      const { entry, detail, environment } = result;
+                      const title = entry.kind === "bot" ? entry.bot.name : entry.thread.title;
+                      return (
+                        <li key={result.key} role="presentation">
+                          <button
+                            type="button"
+                            role="option"
+                            tabIndex={-1}
+                            id={`sidebar-thread-search-result-${index}`}
+                            aria-selected={index === activeIndex}
+                            onPointerMove={() => setHighlightKey(result.key)}
+                            onClick={() => choose(result)}
+                            className="flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-2 text-start text-sm aria-selected:bg-primary/10 aria-selected:ring-1 aria-selected:ring-primary/25 aria-selected:ring-inset"
+                          >
+                            {entry.kind === "bot" ? (
+                              <BotAvatar name={title} size="sm" />
+                            ) : (
+                              <MessagesSquareIcon className="mt-0.5 size-4 shrink-0 text-icon-muted" />
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span dir="auto" className="block truncate">
+                                {title}
+                              </span>
+                              <span
+                                dir="auto"
+                                className="block truncate text-xs text-sidebar-muted-foreground"
+                              >
+                                {[
+                                  detail,
+                                  environments.length > 1 && environment !== detail
+                                    ? environment
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </SidebarGroup>
+            ) : null}
             {queries.map((entry) => {
               const label = labelByEnvironment.get(entry.environmentId) ?? entry.environmentId;
               return entry.error ? (
@@ -189,54 +312,33 @@ export function BotsSidebar() {
 }
 
 function BotListItem({
-  entry: { bot, shell, attention, activityAt },
+  entry,
   selected,
   environmentLabel,
-  refresh,
   onSelect,
 }: {
   readonly entry: MainViewBotEntry;
   readonly selected: boolean;
   readonly environmentLabel: string | undefined;
-  readonly refresh: (() => void) | undefined;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const now = useNowMinute();
-  const working = botThreadShellStatus(shell, bot) === "working";
+  const { bot, shell, attention, activityAt, working } = entry;
   const quiet = attention === null;
-  const error = shell?.source.lastError?.trim();
-  const detail =
-    attention === "needs-you"
-      ? shell?.hasPendingApprovals
-        ? gt`Needs approval`
-        : shell?.hasPendingUserInput
-          ? gt`Needs input`
-          : gt`${plural({ count: countOpenItems(shell?.openItems) }, { one: part`${n} open item`, other: part`${n} open items` })}`
-      : attention === "failed"
-        ? error
-          ? gt`Failed · ${{ error }}`
-          : gt`Failed`
-        : attention === "unread"
-          ? (bot.lastReply?.text ?? gt`Unread reply`)
-          : null;
+  const detail = mainViewEntryDetail(entry, m);
   const name = bot.paused ? gt`${{ name: bot.name }} · paused` : bot.name;
   const time = working
     ? gt`working…`
     : activityAt === null
       ? ""
       : formatRelativeTimeLabel(activityAt, Date.parse(`${now}:00.000Z`), m);
-  const wasWorking = useRef(working);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh server bot data when its thread run settles
-  useEffect(() => {
-    if (wasWorking.current && !working) refresh?.();
-    wasWorking.current = working;
-  }, [working, refresh]);
   return (
     <li>
       <button
         type="button"
+        data-sidebar-row={`bot:${entry.environmentId}:${bot.id}`}
         aria-current={selected ? "page" : undefined}
         aria-label={[name, environmentLabel, shell?.group?.name, detail, time]
           .filter(Boolean)
@@ -259,9 +361,19 @@ function BotListItem({
             >
               {name}
             </span>
-            {!quiet ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+            {!quiet ? (
+              <span
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full",
+                  attention === "failed" ? "bg-destructive" : "bg-primary",
+                )}
+              />
+            ) : null}
             {time ? <span className="shrink-0 text-xs text-muted-foreground">{time}</span> : null}
           </span>
+          {environmentLabel ? (
+            <span className="block truncate text-xs text-muted-foreground">{environmentLabel}</span>
+          ) : null}
           {shell?.group ? (
             <span className="block truncate text-xs text-muted-foreground">{shell.group.name}</span>
           ) : null}

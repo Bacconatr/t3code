@@ -12820,7 +12820,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           -- A superset of isLiveSubagentShell: the sources of its run status, pending request,
           -- and pending background work. Each source is one list for the whole read, found
           -- through its partial index, so finished threads cost no lookups.
-          (${mayBeLiveSql}) AS may_be_live,
+          (${mayBeLiveSql} OR t.thread_id IN (
+            SELECT candidate.thread_id FROM orchestration_v2_projection_threads candidate
+            WHERE CASE WHEN json_valid(candidate.payload_json)
+              THEN json_type(candidate.payload_json, '$.openItems[0]') IS NOT NULL
+              ELSE 0 END
+          )) AS may_be_live,
           -- One list for the whole read, found through the child_thread_id index. A lookup per
           -- thread would parse the payload of every subagent row.
           t.thread_id IN (

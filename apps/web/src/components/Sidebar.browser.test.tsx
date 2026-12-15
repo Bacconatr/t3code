@@ -273,6 +273,9 @@ it("groups regular Bots threads while keeping bot and needs-you rows visible", a
   await expect.element(heading).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText(first.title, { exact: true })).toBeVisible();
   await expect.element(screen.getByText(second.title, { exact: true })).toBeVisible();
+  expect(screen.container.innerText.indexOf(second.title)).toBeLessThan(
+    screen.container.innerText.indexOf("Release bot"),
+  );
   await heading.click();
   await expect.element(screen.getByText(first.title, { exact: true })).not.toBeInTheDocument();
   await expect.element(screen.getByText(second.title, { exact: true })).not.toBeInTheDocument();

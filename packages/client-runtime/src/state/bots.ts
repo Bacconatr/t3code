@@ -3,11 +3,13 @@ import {
   type BotMorning,
   type EnvironmentId,
   type ServerConfig,
+  type ScopedThreadRef,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { parseThreadKey, threadKey } from "./entities.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import {
   type AtomCommandConcurrency,
@@ -54,7 +56,15 @@ export function createBotsEnvironmentAtoms<R, E>(
       return config.environment.capabilities.bots === true ? get(source) : noBots;
     }),
   );
+  const replyAtAtom = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get) => {
+      const data = AsyncResult.getOrElse(get(listAtom(environmentId)), () => null);
+      return data?.bots.find((bot) => bot.homeThreadId === threadId)?.lastReply?.at;
+    });
+  });
   return {
+    lastReplyAtAtom: (ref: ScopedThreadRef) => replyAtAtom(threadKey(ref)),
     get: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:bot",
       tag: WS_METHODS.botsGet,

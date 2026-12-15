@@ -1,17 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
+import { useMessages } from "gt-react-native";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useCallback, useMemo } from "react";
 import { AppState } from "react-native";
 
+import { formatEnvironmentQueryError } from "../../state/query";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
+import { environmentThreadShells } from "../../state/threads";
 import { homeBotsState } from "./homeBots.logic";
 
 export function useHomeBots(environmentIds: ReadonlyArray<EnvironmentId>) {
+  const resolve = useMessages();
   const queries = useMemo(
     () =>
       environmentIds.map((environmentId) => {
@@ -26,22 +30,19 @@ export function useHomeBots(environmentIds: ReadonlyArray<EnvironmentId>) {
         homeBotsState(
           queries.map(({ environmentId, atom, refresh }) => {
             const result = get(atom);
-            const failure = result._tag === "Failure" ? Cause.squash(result.cause) : null;
             return {
               environmentId,
               data: Option.getOrNull(AsyncResult.value(result)),
               error:
                 result._tag === "Failure"
-                  ? failure instanceof Error && failure.message.trim()
-                    ? failure.message
-                    : "The environment request failed."
+                  ? formatEnvironmentQueryError(result.cause, resolve)
                   : null,
               refresh,
             };
           }),
         ),
       ).pipe(Atom.withLabel("mobile:home-bots")),
-    [queries],
+    [queries, resolve],
   );
   useFocusEffect(
     useCallback(() => {
@@ -53,5 +54,15 @@ export function useHomeBots(environmentIds: ReadonlyArray<EnvironmentId>) {
       return () => subscription.remove();
     }, [queries]),
   );
-  return useAtomValue(botsAtom);
+  const state = useAtomValue(botsAtom);
+  const hidden = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
+  return hidden.size === 0
+    ? state
+    : {
+        ...state,
+        bots: state.bots.filter(
+          ({ environmentId, bot }) =>
+            !hidden.has(threadKey({ environmentId, threadId: bot.homeThreadId })),
+        ),
+      };
 }

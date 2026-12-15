@@ -110,7 +110,28 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
     }).pipe(Effect.withSpan("Sqlite.setup")),
   );
 
-const layerSetup = makeLayerSetup(runMigrations());
+const layerSetup = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      CREATE INDEX IF NOT EXISTS t3_bots_open_items
+      ON orchestration_v2_projection_threads(thread_id)
+      WHERE CASE WHEN json_valid(payload_json)
+        THEN json_type(payload_json, '$.openItems[0]') IS NOT NULL
+        ELSE 0 END
+    `;
+    yield* sql`
+      CREATE INDEX IF NOT EXISTS t3_bots_dm_send
+      ON orchestration_v2_projection_turn_items(
+        thread_id, COALESCE(json_extract(payload_json, '$.completedAt'), updated_at)
+      )
+      WHERE type = 'command_execution' AND status = 'completed'
+        AND CASE WHEN json_valid(payload_json)
+          THEN instr(json_extract(payload_json, '$.input'), 'dm-send') > 0
+          ELSE 0 END
+    `;
+  }).pipe(Effect.withSpan("Sqlite.ensureBotIndexes")),
+).pipe(Layer.provide(makeLayerSetup(runMigrations())));
 
 const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<never, E, R>) =>
   Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {

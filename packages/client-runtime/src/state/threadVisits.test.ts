@@ -21,6 +21,7 @@ interface Shell {
   readonly opens?: { readonly openedAt: number } | null;
   readonly latestRun: { readonly completedAt: string | null } | null;
   readonly wokeAt?: string | null;
+  readonly lastReplyAt?: string;
 }
 
 function at(seconds: number) {
@@ -118,6 +119,16 @@ it("sends an unseen completion without waiting for the throttle", () => {
   t.mount();
   t.update({ updatedAt: at(20), latestRun: { completedAt: at(20) } });
   expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(20) }]);
+});
+
+it("acknowledges a newer bot reply once even while the thread timestamp lags", () => {
+  using t = setup("bot-reply", { updatedAt: at(10), lastVisitedAt: at(10), latestRun: null });
+  t.mount();
+  t.update({ lastReplyAt: at(15) });
+  t.update({ updatedAt: at(15) });
+  t.update({ lastVisitedAt: at(15) });
+  t.update({ lastVisitedAt: at(14) });
+  expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(15) }]);
 });
 
 it("keeps a mark-unread on the open thread until new activity lands", () => {

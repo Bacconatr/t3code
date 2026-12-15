@@ -18,6 +18,7 @@ export function BotAvatar({
 }
 const avatarSizes = {
   default: "size-9 text-sm",
+  md: "size-7 text-xs",
   sm: "size-5 text-3xs",
   xs: "size-4 text-4xs",
 };

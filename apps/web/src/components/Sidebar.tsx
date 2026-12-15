@@ -1470,6 +1470,8 @@ export default function Sidebar({
 
   const mainThreadByKey =
     mainThreads && new Map(mainThreads.map((thread) => [threadShellKey(thread), thread]));
+  const mainPinnedGroups =
+    mainThreads && threadGroups(mainThreads.filter((thread) => thread.pinnedAt != null));
   const mainSections =
     mainThreads &&
     new Map(
@@ -1478,7 +1480,9 @@ export default function Sidebar({
         resolveThreadListSection({
           snoozed: effectiveSnoozed(thread, { now: snoozeNow }),
           settled: thread.settledOverride === "settled",
-          pinned: thread.pinnedAt != null,
+          pinned:
+            thread.pinnedAt != null ||
+            Boolean(thread.group && mainPinnedGroups?.has(thread.group.id)),
         }),
       ]),
     );
@@ -1493,12 +1497,14 @@ export default function Sidebar({
 
   const setThreadGroups = useSetThreadGroups();
   const mainGroupedSections = new Map<SidebarSection, EnvironmentThreadShell[]>();
-  const mainAttentionGroups = new Set<string>();
+  const visibleWhenCollapsed = new Set<EnvironmentThreadShell>();
   if (mainView && !mainView.searching) {
     for (const item of mainView.items) {
       if (!("thread" in item) || !item.thread.group) continue;
       const section = sectionByThreadKey.get(threadShellKey(item.thread)) ?? "active";
-      if (item.needsYou) mainAttentionGroups.add(item.thread.group.id);
+      if (item.needsYou || threadShellKey(item.thread) === routeRowThreadKey) {
+        visibleWhenCollapsed.add(item.thread);
+      }
       const members = mainGroupedSections.get(section);
       if (members) members.push(item.thread);
       else mainGroupedSections.set(section, [item.thread]);
@@ -1536,12 +1542,11 @@ export default function Sidebar({
       if (!("thread" in item)) return [item];
       const outline = outlines.get(threadShellKey(item.thread));
       if (!outline) return [item];
-      const heading = outline.members[0] === item.thread ? [{ outline }] : [];
-      if (mainAttentionGroups.has(outline.group.id)) {
-        return !outline.collapsed || item.needsYou ? [...heading, item] : heading;
-      }
-      if (heading.length === 0 || outline.collapsed) return heading;
-      return [...heading, ...outline.members.map((thread) => ({ thread }))];
+      if (outline.members[0] !== item.thread) return [];
+      const members = outline.collapsed
+        ? outline.members.filter((thread) => visibleWhenCollapsed.has(thread))
+        : outline.members;
+      return [{ outline }, ...members.map((thread) => ({ thread }))];
     },
   );
   const orderedThreadKeys = mainRows

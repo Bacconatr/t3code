@@ -1,8 +1,49 @@
-import { MessageId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { MessageId, type OrchestrationV2TurnItem, type ScopedThreadRef } from "@t3tools/contracts";
 import { isNotifyOwnerToolName } from "@t3tools/shared/notifyOwnerTool";
-import { buildBotChat, type BotChatItem } from "./botConversation.ts";
+import { Atom } from "effect/reactivity";
+
+import { runAtomCommand } from "./runtime.ts";
+import type { createThreadEnvironmentAtoms } from "./threadCommands.ts";
+import type { ThreadHistoryMeta } from "./threadHistoryMerge.ts";
+import {
+  buildBotChat,
+  shouldLoadEarlierBotChatHistory,
+  type BotChatItem,
+} from "./botConversation.ts";
 
 export type VisibleBotChatItem = Extract<BotChatItem, { readonly kind: "you" | "bot" }>;
+
+export function createBotChatHistoryLoader(
+  loadEarlier: ReturnType<typeof createThreadEnvironmentAtoms>["loadEarlierHistory"],
+) {
+  const idle = Atom.make(undefined);
+  const page = Atom.family((target: ScopedThreadRef & { readonly cursor: string }) =>
+    Atom.make((get) => {
+      void runAtomCommand(
+        get.registry,
+        loadEarlier,
+        {
+          environmentId: target.environmentId,
+          input: { threadId: target.threadId, conversationOnly: true },
+        },
+        { reportFailure: false },
+      );
+    }).pipe(Atom.setIdleTTL(10_000)),
+  );
+  return (
+    ref: ScopedThreadRef | null,
+    history: ThreadHistoryMeta,
+    items: readonly VisibleBotChatItem[],
+  ) =>
+    ref !== null &&
+    history.historyCursor !== null &&
+    shouldLoadEarlierBotChatHistory({
+      history,
+      hasOwnerMessage: items.some((item) => item.kind === "you"),
+    })
+      ? page({ ...ref, cursor: history.historyCursor })
+      : idle;
+}
 
 export function visibleBotChatItem(item: BotChatItem): VisibleBotChatItem | null {
   return item.kind === "you" || item.kind === "bot" ? item : null;

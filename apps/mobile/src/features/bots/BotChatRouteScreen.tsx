@@ -1,23 +1,25 @@
+import { useAtomMount } from "@effect/atom-react";
 import {
   NavigationRouteContext,
-  useIsFocused,
   useNavigation,
   useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { conversationThreadHistory } from "@t3tools/client-runtime/state/thread-history-merge";
-import { createBotChatProjector } from "@t3tools/client-runtime/state/bot-chat-rows";
+import {
+  createBotChatProjector,
+  createBotChatHistoryLoader,
+} from "@t3tools/client-runtime/state/bot-chat-rows";
 import {
   botChatHistoryStart,
   botWorkingLabel,
-  shouldLoadEarlierBotChatHistory,
 } from "@t3tools/client-runtime/state/bot-conversation";
-import { EnvironmentId, type BotSummary } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import { AuthOrchestrationOperateScope, EnvironmentId, type BotSummary } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Keyboard, Pressable, View } from "react-native";
+import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { Keyboard, Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
@@ -25,13 +27,14 @@ import { ScreenHeaderButton } from "../../components/ui/ScreenHeaderButton";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import { useEnvironmentPresentation } from "../../state/presentation";
+import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentThread, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceEnvironmentIds } from "../../state/workspace";
 import { latestBrowserTab } from "../browser/browserTabs";
 import { ThreadRouteScreen } from "../threads/ThreadRouteScreen";
 import { createBotFeedFilter } from "./botFeed";
-import { useBotDetail, useBotRunSettlement, useBots } from "./useBots";
+import { useBotDetail, useBots } from "./useBots";
 
 type BotChatRouteProps = StaticScreenProps<{
   readonly environmentId: string;
@@ -50,6 +53,8 @@ export function BotChatRouteScreen({ route }: BotChatRouteProps) {
 }
 
 function ScopedBotChat(props: { readonly environmentId: EnvironmentId; readonly botId: string }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const { presentation } = useEnvironmentPresentation(props.environmentId);
   const connected = presentation?.connection.phase === "connected";
   const connectionFailed =
@@ -59,15 +64,15 @@ function ScopedBotChat(props: { readonly environmentId: EnvironmentId; readonly 
   const connectionReason = connected
     ? null
     : presentation === null
-      ? "Environment unavailable. Reconnect to message this bot."
-      : `${connectionStatusText(presentation.connection)} Reconnect to message this bot.`;
+      ? gt`Environment unavailable. Reconnect to message this bot.`
+      : `${connectionStatusText(presentation.connection, resolve)} ${gt`Reconnect to message this bot.`}`;
   const bots = useBots(props.environmentId);
   const bot = bots.data?.bots.find((entry) => entry.id === props.botId);
   const navigation = useNavigation();
   if (!bot || bot.homeThreadMissing)
     return (
       <View className="flex-1 bg-screen">
-        <AppBar title={bot?.name ?? "Bots"} onBack={() => navigation.goBack()} />
+        <AppBar title={bot?.name ?? gt`Bots`} onBack={() => navigation.goBack()} />
         <Text
           className={
             connectionFailed || (bots.error && connectionReason === null)
@@ -76,14 +81,14 @@ function ScopedBotChat(props: { readonly environmentId: EnvironmentId; readonly 
           }
         >
           {bot
-            ? "This bot's home thread is missing"
+            ? gt`This bot's home thread is missing`
             : (connectionReason ??
               bots.error ??
-              (bots.data === null ? "Loading…" : "Bot unavailable in this environment."))}
+              (bots.data === null ? gt`Loading…` : gt`Bot unavailable in this environment.`))}
         </Text>
         {bots.error ? (
           <Pressable accessibilityRole="button" onPress={bots.refresh} className="p-6">
-            <Text className="text-primary-text">Try again</Text>
+            <Text className="text-primary-text">{gt`Try again`}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -98,6 +103,8 @@ function ScopedBotChat(props: { readonly environmentId: EnvironmentId; readonly 
   );
 }
 
+const botHistory = createBotChatHistoryLoader(threadEnvironment.loadEarlierHistory);
+
 function BotConversation(props: {
   readonly bot: BotSummary;
   readonly environmentId: EnvironmentId;
@@ -109,68 +116,27 @@ function BotConversation(props: {
   const thread = useEnvironmentThread(environmentId, threadId);
   const projection = Option.getOrNull(thread.data);
   const history = conversationThreadHistory(thread.history);
-  const projectChat = useMemo(() => createBotChatProjector(), []);
-  const items = useMemo(() => {
-    const messages = projection?.messages ?? [];
-    return projectChat({
-      bot,
-      detail: detail.data,
-      since: botChatHistoryStart(messages, history.hasMoreHistory),
-      messages,
-      runs: projection?.runs ?? [],
-      turnItems: projection?.turnItems ?? [],
-      visibleTurnItems: projection?.visibleTurnItems ?? [],
-    });
-  }, [projectChat, bot, detail.data, projection, history.hasMoreHistory]);
-  const workingLabel = useMemo(() => botWorkingLabel(projection), [projection]);
-
-  const focused = useIsFocused();
-  const [appActive, setAppActive] = useState(AppState.currentState === "active");
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) =>
-      setAppActive(state === "active"),
-    );
-    return () => subscription.remove();
-  }, []);
-  const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
-  const visitedReplyAt = useRef<string | null>(null);
-  const lastReplyAt = bot.lastReply?.at;
-  const visitedAt = projection?.thread.lastVisitedAt;
-  const lastVisitedAt = visitedAt ? DateTime.formatIso(visitedAt) : visitedAt;
-  useEffect(() => {
-    if (!focused || !appActive || lastReplyAt === undefined || lastVisitedAt === undefined) return;
-    if (visitedReplyAt.current === lastReplyAt) return;
-    if (lastVisitedAt !== null && Date.parse(lastVisitedAt) >= Date.parse(lastReplyAt)) return;
-    visitedReplyAt.current = lastReplyAt;
-    void visitThread({ environmentId, input: { threadId, visitedAt: lastReplyAt } });
-  }, [appActive, environmentId, focused, lastReplyAt, lastVisitedAt, threadId, visitThread]);
-
-  const loadEarlier = useAtomCommand(threadEnvironment.loadEarlierHistory, {
-    reportFailure: false,
+  const resolve = useMessages();
+  const [projectChat] = useState(createBotChatProjector);
+  const messages = projection?.messages ?? [];
+  const items = projectChat({
+    bot,
+    detail: detail.data,
+    since: botChatHistoryStart(messages, history.hasMoreHistory),
+    messages,
+    runs: projection?.runs ?? [],
+    turnItems: projection?.turnItems ?? [],
+    visibleTurnItems: projection?.visibleTurnItems ?? [],
   });
-  const autoHistory = useRef<string | null>(null);
-  const hasOwnerMessage = items.some((item) => item.kind === "you");
-  useEffect(() => {
-    if (projection === null || thread.status === "deleted") return;
-    if (autoHistory.current === history.historyCursor) return;
-    if (!shouldLoadEarlierBotChatHistory({ hasOwnerMessage, history })) return;
-    autoHistory.current = history.historyCursor;
-    void loadEarlier({ environmentId, input: { threadId, conversationOnly: true } });
-  }, [environmentId, hasOwnerMessage, history, loadEarlier, projection, thread.status, threadId]);
-
-  const refreshBots = props.refresh;
-  const refreshDetail = detail.refresh;
-  const refresh = useCallback(() => {
-    refreshBots();
-    refreshDetail();
-  }, [refreshBots, refreshDetail]);
-  useBotRunSettlement(workingLabel !== null, refresh);
-
+  const workingLabel = botWorkingLabel(projection, resolve);
+  const ref = { environmentId, threadId };
+  useAtomMount(botHistory(projection && thread.status !== "deleted" ? ref : null, history, items));
+  const refresh = () => {
+    props.refresh();
+    detail.refresh();
+  };
   const knownEnvironmentIds = useWorkspaceEnvironmentIds();
-  const feed = useMemo(
-    () => createBotFeedFilter({ items, threadId, knownEnvironmentIds }),
-    [items, knownEnvironmentIds, threadId],
-  );
+  const feed = createBotFeedFilter({ items, threadId, knownEnvironmentIds });
   const archived =
     projection !== null ? projection.thread.archivedAt !== null : bot.homeThreadArchived === true;
   const header = (
@@ -178,10 +144,7 @@ function BotConversation(props: {
   );
   const presentation = { header, feed, workingLabel };
   const route = useRoute();
-  const threadRoute = useMemo(
-    () => ({ ...route, params: { environmentId, threadId } }),
-    [environmentId, route, threadId],
-  );
+  const threadRoute = { ...route, params: ref };
 
   return (
     <NavigationRouteContext.Provider value={threadRoute}>
@@ -198,6 +161,8 @@ function BotHeader(props: {
 }) {
   const { bot, environmentId } = props;
   const navigation = useNavigation();
+  const gt = useGT();
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const serverConfig = useEnvironmentServerConfig(environmentId);
   const browserTabs = useThreadServerBrowserTabs({
     environmentId,
@@ -208,26 +173,25 @@ function BotHeader(props: {
   const unarchiveThread = useAtomCommand(threadEnvironment.unarchive, "unarchive thread");
   const [unarchiving, setUnarchiving] = useState(false);
   const unarchive = async () => {
-    if (unarchiving) return;
+    if (unarchiving || !canOperate) return;
     setUnarchiving(true);
-    try {
-      await unarchiveThread({ environmentId, input: { threadId: bot.homeThreadId } });
-      props.onUnarchived();
-    } finally {
-      setUnarchiving(false);
-    }
+    const result = await unarchiveThread({
+      environmentId,
+      input: { threadId: bot.homeThreadId },
+    }).finally(() => setUnarchiving(false));
+    if (result._tag === "Success") props.onUnarchived();
   };
   return (
     <AppBar
       title={bot.name}
-      subtitle={props.archived ? "Home thread archived" : bot.paused ? "Paused" : undefined}
+      subtitle={props.archived ? gt`Home thread archived` : bot.paused ? gt`Paused` : undefined}
       onBack={() => navigation.goBack()}
       trailing={
         browserTab ? (
           <ScreenHeaderButton
-            accessibilityLabel="Open browser"
+            accessibilityLabel={gt`Open browser`}
             icon="globe"
-            label="Open browser"
+            label={gt`Open browser`}
             onPress={() => {
               Keyboard.dismiss();
               navigation.navigate("ThreadBrowserPreview", {
@@ -240,17 +204,17 @@ function BotHeader(props: {
         ) : null
       }
       actions={[
-        ...(props.archived
+        ...(props.archived && canOperate
           ? [
               {
-                accessibilityLabel: unarchiving ? "Unarchiving…" : "Unarchive home thread",
+                accessibilityLabel: unarchiving ? gt`Unarchiving…` : gt`Unarchive home thread`,
                 icon: "archivebox" as const,
                 onPress: () => void unarchive(),
               },
             ]
           : []),
         {
-          accessibilityLabel: `About ${bot.name}`,
+          accessibilityLabel: gt`About ${{ name: bot.name }}`,
           icon: "info.circle" as const,
           onPress: () => navigation.navigate("BotInfo", { environmentId, botId: bot.id }),
         },

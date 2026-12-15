@@ -1,10 +1,3 @@
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
-import * as PeerForwarding from "../peer/PeerForwarding.ts";
-import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
-import * as PeerLinks from "../peer/PeerLinks.ts";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   BotSummary,
@@ -12,12 +5,13 @@ import {
   RunId,
   EnvironmentId,
   ProviderInstanceId,
-  type OrchestrationV2ThreadShell,
+  ProjectId,
   ThreadId,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Queue from "effect/Queue";
 import * as Fiber from "effect/Fiber";
@@ -32,15 +26,13 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
+import { makeRun, runEvent } from "../../testkit/PersistenceFixtures.ts";
 import { ServerConfig } from "../config.ts";
 import * as OpenItemService from "../openItems/OpenItemService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-import * as Scheduler from "../scheduling/Scheduler.ts";
-import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
@@ -51,64 +43,50 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { BotSchedulePauseTransition } from "./BotConfig.ts";
 import * as BotService from "./BotService.ts";
-import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 
 const decodeBot = Schema.decodeUnknownEffect(BotSummary);
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const fromJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-const testLayer = Layer.mergeAll(SqlitePersistence.layerMemory, NodeServices.layer);
+const testLayer = makeMcpTestBaseLayer({ name: "bot-service", prefix: "t3-bots-" });
 
-const scheduledTasksLayer = ScheduledTaskService.layer.pipe(
-  Layer.provide(ManagedPolicy.layerTest()),
-  Layer.provide(
-    Layer.mergeAll(
-      NodeCrypto.layer,
-      Scheduler.layer,
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        isScratchProject: () => Effect.succeed(false),
-      }),
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-      Layer.mock(ThreadManagementService.ThreadManagementService)({
-        getThreadShell: () =>
-          Effect.succeed({ projectId: "project-1", archivedAt: null, deletedAt: null } as never),
-      }),
-      Layer.mock(SecretRequests.SecretRequests)({}),
-    ),
-  ),
-);
+const testLayerAt = (start: string) =>
+  Layer.unwrap(TestClock.setTime(Date.parse(start)).pipe(Effect.as(testLayer)));
 
 const withBots = <A, E, R>(
   input: {
     readonly baseDir: string;
     readonly env?: NodeJS.ProcessEnv;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
-    readonly readShell?: () => Effect.Effect<OrchestrationV2ThreadShell | null>;
+    readonly activeRunId?: () => RunId | null;
   },
   effect: Effect.Effect<A, E, R>,
-) =>
-  effect.pipe(
+) => {
+  const getThreadShell = (id: ThreadId) =>
+    Effect.succeed({
+      ...liveThreadShell(id, { activeRunId: input.activeRunId?.() ?? null }),
+      projectId: ProjectId.make("project-1"),
+    });
+  return effect.pipe(
     Effect.provide(
       BotService.layer.pipe(
+        Layer.provideMerge(Layer.fresh(ScheduledTaskService.layer)),
         Layer.provide(ServerConfig.layerTest(process.cwd(), input.baseDir)),
-        Layer.provide(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            streamDomainEvents: input.domainEvents ?? Stream.empty,
-            ...(input.readShell === undefined ? {} : { getThreadShell: input.readShell }),
-          }),
-        ),
-        Layer.provideMerge(
-          scheduledTasksLayer.pipe(
-            Layer.provide(ServerConfig.layerTest(process.cwd(), input.baseDir)),
-          ),
-        ),
       ),
     ),
+    Effect.updateService(Orchestrator.OrchestratorV2, (real) => ({
+      ...real,
+      streamDomainEvents: input.domainEvents ?? real.streamDomainEvents,
+      getThreadShell,
+    })),
+    Effect.updateService(ThreadManagementService.ThreadManagementService, (real) => ({
+      ...real,
+      getThreadShell,
+    })),
     Effect.provideService(HostProcess.Environment, input.env ?? {}),
   );
+};
 
 const listBots = (input: { readonly baseDir: string; readonly env?: NodeJS.ProcessEnv }) =>
   withBots(
@@ -547,7 +525,6 @@ it.effect(
         createdAt: "2026-10-01T00:00:00.000Z",
       });
 
-      yield* TestClock.setTime(Date.parse("2026-10-01T00:03:30.000Z"));
       const readConfig = fs
         .readFileString(path.join(botDir, "bot.json"))
         .pipe(Effect.map((text): unknown => JSON.parse(text)));
@@ -659,7 +636,7 @@ it.effect(
           expect(escaped.message).toBe("Unknown bot ../helper");
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(testLayerAt("2026-10-01T00:03:30.000Z"))),
 );
 
 it.effect.each(["resume", "worker", "startup"] as const)(
@@ -2278,7 +2255,7 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
-it.effect("pushes pause, resume, home archive and unarchive invalidations", () =>
+it.effect("pushes home thread completions, pauses, archive changes and schedule updates", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const fs = yield* FileSystem.FileSystem;
@@ -2307,6 +2284,13 @@ it.effect("pushes pause, resume, home archive and unarchive invalidations", () =
           Effect.forkScoped({ startImmediately: true }),
         );
         yield* Queue.take(invalidations);
+        const completed = makeRun(
+          ThreadId.make("home"),
+          RunId.make("run:home"),
+          yield* DateTime.now,
+        );
+        yield* Queue.offer(events, runEvent("event:home:completed", "run.updated", completed));
+        expect(yield* Queue.take(invalidations)).toEqual({});
         for (const paused of [true, false]) {
           yield* bots.setPaused({ botId: "helper", paused });
           expect(yield* Queue.take(invalidations)).toEqual({});
@@ -2513,12 +2497,7 @@ it.effect(
       yield* withBots(
         {
           baseDir,
-          readShell: () =>
-            Effect.succeed({
-              activeRunId,
-              archivedAt: null,
-              deletedAt: null,
-            } as OrchestrationV2ThreadShell),
+          activeRunId: () => activeRunId,
         },
         Effect.gen(function* () {
           const bots = yield* BotService.BotService;
@@ -2597,21 +2576,14 @@ it.effect(
         }).pipe(
           Effect.provide(
             McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
-              Layer.provide(
-                Layer.mock(ThreadManagementService.ThreadManagementService)({
-                  getThreadShell: (threadId) =>
-                    Effect.succeed(liveThreadShell(threadId, { activeRunId })),
-                }),
-              ),
               Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-              Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
-              Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
-              Layer.provide(Layer.mock(OpenItemService.OpenItemService)({})),
-              Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
-              Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
-              Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-              Layer.provide(Layer.mock(ThreadHandoff.ThreadHandoff)({})),
-              Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+              Layer.provide(
+                Layer.mergeAll(
+                  OrchestratorMcpService.layer,
+                  ThreadMetadataMcpService.layer,
+                  OpenItemService.layer,
+                ),
+              ),
             ),
           ),
         ),
@@ -2809,7 +2781,6 @@ it.effect("summarizes what the bots did since the owner last spoke and offers op
       { baseDir },
       Effect.flatMap(BotService.BotService, (bots) => bots.morning()),
     );
-    yield* TestClock.setTime(Date.parse("2026-10-08T01:59:00.000Z"));
     expect(yield* readMorning).toBeNull();
     yield* TestClock.setTime(Date.parse("2026-10-08T07:00:00.000Z"));
     yield* withBots(
@@ -2866,5 +2837,5 @@ it.effect("summarizes what the bots did since the owner last spoke and offers op
       }),
     );
     expect(yield* fs.readFileString(findingsPath)).toBe(before);
-  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  }).pipe(Effect.scoped, Effect.provide(testLayerAt("2026-10-08T01:59:00.000Z"))),
 );

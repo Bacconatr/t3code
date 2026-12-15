@@ -1,13 +1,16 @@
-import { useAtomValue } from "@effect/atom-react";
-import { groupOpenItems } from "@t3tools/client-runtime/state/open-items";
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { groupOpenItems, openItemReplyDraft } from "@t3tools/client-runtime/state/open-items";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { OpenItem, ScopedThreadRef } from "@t3tools/contracts";
-import { T } from "gt-react";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
+import { useRef, useState } from "react";
 
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { useEnvironment } from "~/state/environments";
 import { useThreadShell } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -15,7 +18,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
 import { ScrollArea } from "../ui/scroll-area";
 
 const NO_ITEMS: ReadonlyArray<OpenItem> = [];
@@ -26,6 +29,7 @@ type OpenItemAction =
   | { readonly type: "reopen" };
 
 function useOpenItemAction(threadRef: ScopedThreadRef, item: OpenItem) {
+  const gt = useGT();
   const options = { reportFailure: false } as const;
   const answer = useAtomCommand(serverEnvironment.answerOpenItem, options);
   const drop = useAtomCommand(serverEnvironment.dropOpenItem, options);
@@ -38,13 +42,17 @@ function useOpenItemAction(threadRef: ScopedThreadRef, item: OpenItem) {
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    const target = { threadId: threadRef.threadId, itemId: item.id };
+    const target = {
+      threadId: threadRef.threadId,
+      itemId: item.id,
+      creationSource: "web" as const,
+    };
     const environmentId = threadRef.environmentId;
     const result = await (
       action.type === "answer"
         ? answer({
             environmentId,
-            input: { ...target, answer: action.answer, creationSource: "web" },
+            input: { ...target, answer: action.answer },
           })
         : action.type === "drop"
           ? drop({ environmentId, input: target })
@@ -56,7 +64,9 @@ function useOpenItemAction(threadRef: ScopedThreadRef, item: OpenItem) {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : "The open item could not be changed.");
+      setError(
+        failure instanceof Error ? failure.message : gt`The open item could not be changed.`,
+      );
     }
     return false;
   };
@@ -66,28 +76,18 @@ function useOpenItemAction(threadRef: ScopedThreadRef, item: OpenItem) {
 export function OpenItemsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const shell = useThreadShell(threadRef);
   const items = shell?.openItems ?? NO_ITEMS;
-  const groups = useMemo(() => groupOpenItems(items), [items]);
-  const canOperate = useAtomValue(
-    serverEnvironment.answerOpenItem.permissionAtom(threadRef.environmentId),
-  );
+  const focusItemId = useLocation({ select: (location) => location.hash });
+  const groups = groupOpenItems(items, focusItemId);
   const [showResolved, setShowResolved] = useState(false);
   return (
-    <ScrollArea scrollFade className="h-full min-h-0">
+    <ScrollArea key={focusItemId} scrollFade className="h-full min-h-0">
       <div className="flex flex-col gap-3 p-3">
         {groups.open.length === 0 ? (
           <p className="px-1 py-2 text-muted-foreground text-sm">
             <T>No open items.</T>
           </p>
         ) : (
-          groups.open.map((item) => (
-            <OpenItemCard
-              key={item.id}
-              threadRef={threadRef}
-              item={item}
-              cwd={shell?.worktreePath ?? undefined}
-              canOperate={canOperate}
-            />
-          ))
+          <OpenItemRows threadRef={threadRef} items={groups.open} cwd={shell?.worktreePath} />
         )}
         {groups.resolved.length > 0 ? (
           <section className="flex flex-col gap-1">
@@ -98,22 +98,57 @@ export function OpenItemsPanel({ threadRef }: { readonly threadRef: ScopedThread
                 <span className="text-muted-foreground text-xs">{groups.resolved.length}</span>
               }
             >
-              Resolved
+              <T>Resolved</T>
             </CollapsibleSectionHeader>
-            {showResolved
-              ? groups.resolved.map((item) => (
-                  <ResolvedOpenItemRow
-                    key={item.id}
-                    threadRef={threadRef}
-                    item={item}
-                    canOperate={canOperate}
-                  />
-                ))
-              : null}
+            {showResolved ? <OpenItemRows threadRef={threadRef} items={groups.resolved} /> : null}
           </section>
         ) : null}
       </div>
     </ScrollArea>
+  );
+}
+
+export function OpenItemRows({
+  threadRef,
+  items,
+  cwd,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly items: readonly OpenItem[];
+  readonly cwd?: string | null | undefined;
+}) {
+  const environment = useEnvironment(threadRef.environmentId);
+  const canOperate = useAtomValue(
+    serverEnvironment.answerOpenItem.permissionAtom(threadRef.environmentId),
+  );
+  const connected = environment?.connection.phase === "connected";
+  const enabled = canOperate && connected;
+  return (
+    <>
+      {items.map((item) =>
+        item.status === "open" ? (
+          <OpenItemCard
+            key={item.id}
+            threadRef={threadRef}
+            item={item}
+            cwd={cwd ?? undefined}
+            canOperate={enabled}
+          />
+        ) : (
+          <ResolvedOpenItemRow
+            key={item.id}
+            threadRef={threadRef}
+            item={item}
+            canOperate={enabled}
+          />
+        ),
+      )}
+      {items.length > 0 && !enabled ? (
+        <p className="text-xs text-muted-foreground">
+          {connected ? <T>Read only</T> : <T>Reconnect to respond.</T>}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -124,85 +159,118 @@ function OpenItemCard(props: {
   readonly canOperate: boolean;
 }) {
   const { item } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const now = useNowMinute();
   const action = useOpenItemAction(props.threadRef, item);
-  const [reply, setReply] = useState("");
+  const [reply, setReply] = useAtom(openItemReplyDraft(props.threadRef.environmentId, item));
   const disabled = !props.canOperate || action.busy;
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submit = async () => {
     const answer = reply.trim();
-    if (answer.length === 0) return;
+    if (disabled || !answer) return;
     if (await action.run({ type: "answer", answer })) setReply("");
   };
   return (
     <article
-      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/60 bg-card p-3"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/75 bg-card p-3.5"
       data-open-item={item.id}
     >
       <header className="flex min-w-0 items-baseline gap-2">
-        <h3 className="min-w-0 flex-1 font-medium text-foreground text-sm">{item.title}</h3>
-        <span className="shrink-0 text-muted-foreground text-xs">
-          {formatRelativeTimeLabel(item.createdAt)}
-        </span>
+        <h3
+          dir="auto"
+          className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere text-foreground"
+        >
+          {item.title}
+        </h3>
+        <time dateTime={item.updatedAt} className="shrink-0 text-xs text-muted-foreground">
+          {formatRelativeTimeLabel(item.updatedAt, Date.parse(`${now}:00.000Z`), m)}
+        </time>
       </header>
       {item.detail ? (
         <ChatMarkdown
           text={item.detail}
           cwd={props.cwd}
           threadRef={props.threadRef}
-          className="text-muted-foreground text-sm"
+          className="text-sm wrap-anywhere text-muted-foreground"
         />
       ) : null}
-      {item.options && item.options.length > 0 ? (
+      {item.defaultOnSilence ? (
+        <p className="text-xs wrap-anywhere text-muted-foreground">
+          <span className="font-medium">
+            <T>Default if unanswered</T>
+          </span>{" "}
+          · <span dir="auto">{item.defaultOnSilence}</span>
+        </p>
+      ) : null}
+      {item.options?.length ? (
         <div className="flex flex-wrap gap-1.5">
           {item.options.map((option) => {
             const recommended = option === item.recommended;
             return (
               <Button
                 key={option}
-                size="xs"
+                size="xs-multiline"
                 variant={recommended ? "default" : "outline"}
+                className="max-w-full"
                 disabled={disabled}
-                aria-label={recommended ? `${option} (recommended)` : option}
-                title={recommended ? "Recommended" : undefined}
                 onClick={() => void action.run({ type: "answer", answer: option })}
               >
-                {option}
-                {recommended ? <span className="opacity-70">· Recommended</span> : null}
+                <span dir="auto" className="min-w-0 wrap-anywhere">
+                  {option}
+                  {recommended ? <span className="opacity-80"> · {gt`Recommended`}</span> : null}
+                </span>
               </Button>
             );
           })}
         </div>
       ) : null}
-      {item.defaultOnSilence ? (
-        <p className="text-muted-foreground text-xs">
-          If you don't answer: {item.defaultOnSilence}
+      <form
+        className="flex min-w-0 flex-wrap items-end justify-end gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="min-w-0 flex-[1_0_9rem]">
+          <Textarea
+            rows={1}
+            className="[&_textarea]:resize-none"
+            dir="auto"
+            size="sm"
+            value={reply}
+            placeholder={gt`Reply…`}
+            aria-label={gt`Reply to ${{ title: item.title }}`}
+            disabled={disabled}
+            maxLength={2000}
+            onChange={(event) => setReply(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+          />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Button type="submit" size="sm" variant="secondary" disabled={disabled || !reply.trim()}>
+            <T>Send</T>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost-muted"
+            disabled={disabled}
+            onClick={() => void action.run({ type: "drop" })}
+          >
+            <T>Drop</T>
+          </Button>
+        </div>
+      </form>
+      {action.error ? (
+        <p role="alert" className="text-xs wrap-anywhere text-destructive-foreground">
+          {action.error}
         </p>
       ) : null}
-      <form className="flex min-w-0 items-center gap-1.5" onSubmit={(event) => void submit(event)}>
-        <Input
-          className="min-w-0 flex-1"
-          size="sm"
-          value={reply}
-          placeholder="Reply…"
-          aria-label={`Reply to ${item.title}`}
-          disabled={disabled}
-          maxLength={2000}
-          onChange={(event) => setReply(event.target.value)}
-        />
-        <Button type="submit" size="xs" variant="secondary" disabled={disabled || !reply.trim()}>
-          Send
-        </Button>
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          disabled={disabled}
-          onClick={() => void action.run({ type: "drop" })}
-        >
-          Drop
-        </Button>
-      </form>
-      {action.error ? <p className="text-destructive-foreground text-xs">{action.error}</p> : null}
     </article>
   );
 }
@@ -215,26 +283,33 @@ function ResolvedOpenItemRow(props: {
   const { item } = props;
   const action = useOpenItemAction(props.threadRef, item);
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg px-2 py-1.5">
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">{item.title}</span>
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          disabled={!props.canOperate || action.busy}
-          onClick={() => void action.run({ type: "reopen" })}
-        >
-          Reopen
-        </Button>
+    <div className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5">
+      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+        <p dir="auto" className="text-sm">
+          {item.title}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {item.status === "answered" ? <T>Answered</T> : <T>Dropped</T>}
+        </p>
+        {item.answer ? (
+          <p dir="auto" className="whitespace-pre-wrap text-sm">
+            {item.answer}
+          </p>
+        ) : null}
+        {action.error ? (
+          <p role="alert" className="text-xs text-destructive-foreground">
+            {action.error}
+          </p>
+        ) : null}
       </div>
-      <span className="truncate text-muted-foreground/80 text-xs">
-        {item.status === "answered"
-          ? item.answer
-            ? `Answered: ${item.answer}`
-            : "Answered"
-          : "Dropped"}
-      </span>
-      {action.error ? <p className="text-destructive-foreground text-xs">{action.error}</p> : null}
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={!props.canOperate || action.busy}
+        onClick={() => void action.run({ type: "reopen" })}
+      >
+        <T>Reopen</T>
+      </Button>
     </div>
   );
 }

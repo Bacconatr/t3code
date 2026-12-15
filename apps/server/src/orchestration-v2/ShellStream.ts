@@ -16,6 +16,7 @@ import {
   isListedThreadLineage,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
+  isRecentlyResolvedOpenItem,
   OrchestrationProjectShell as ProjectShellSchema,
   OrchestrationV2ThreadShell as ThreadShellSchema,
 } from "@t3tools/contracts";
@@ -311,13 +312,24 @@ function hiddenChildAncestorIds(
   return ancestorIds;
 }
 
+function needsLiveShell(thread: OrchestrationV2ThreadShell, nowMs?: number) {
+  return (
+    isLiveSubagentShell(thread) ||
+    thread.openItems?.some(
+      (item) =>
+        item.status === "open" || (nowMs !== undefined && isRecentlyResolvedOpenItem(item, nowMs)),
+    ) === true
+  );
+}
+
 function omitIdleSubagentShellsWith(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   facts: Pick<ShellTrimFacts, "remoteTaskParentIds">,
+  nowMs?: number,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   const kept = subagentChainIds(
     threads,
-    (thread) => isLiveSubagentShell(thread) || facts.remoteTaskParentIds.has(thread.id),
+    (thread) => needsLiveShell(thread, nowMs) || facts.remoteTaskParentIds.has(thread.id),
   );
   return threads.filter(
     (thread) => thread.lineage.relationshipToParent !== "subagent" || kept.has(thread.id),
@@ -349,7 +361,7 @@ function omitOlderSettledShellsWith(
       !isOlderSettledThreadShell(thread, beforeMs) ||
       thread.pinnedAt != null ||
       (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) ||
-      isLiveSubagentShell(thread) ||
+      needsLiveShell(thread, nowMs) ||
       ancestorIds.has(thread.id) ||
       facts.nestedSubagentAncestorIds.has(thread.id) ||
       facts.remoteTaskParentIds.has(thread.id),
@@ -403,7 +415,7 @@ function trimShellSnapshot(
   options: ShellSubscriberOptions & { readonly now: DateTime.Utc },
 ): OrchestrationV2ShellSnapshot {
   const threads = options.omitIdleSubagents
-    ? omitIdleSubagentShellsWith(base.threads, facts)
+    ? omitIdleSubagentShellsWith(base.threads, facts, DateTime.toEpochMillis(options.now))
     : base.threads;
   if (!options.omitOlderSettled) return { ...base, threads };
   const older = omitOlderSettledShellsWith(
@@ -1130,7 +1142,7 @@ const nextInWalk = (thread: OrchestrationV2ThreadShell) =>
 
 /** A live child row's walk must reach its listed ancestor to show what it is doing there. */
 const needsChain = (thread: OrchestrationV2ThreadShell) =>
-  !isListedThreadLineage(thread.lineage) && isLiveSubagentShell(thread);
+  !isListedThreadLineage(thread.lineage) && needsLiveShell(thread);
 
 function firstMissingAncestor(
   thread: OrchestrationV2ThreadShell,

@@ -1,6 +1,9 @@
 import {
   botThreadShellStatus,
   pinnedBotMenuThreads,
+  mainViewEntries,
+  mainViewSearchDetail,
+  mainViewRequestLabel,
   botThreadShellStatusLabel,
   botNeedsYou,
   botHasUnreadReply,
@@ -8,15 +11,15 @@ import {
 import { countOpenItems } from "@t3tools/client-runtime/state/open-items";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { botStatusLabel } from "../bots/botChat.logic";
+import { relativeTime } from "../../lib/time";
+import { HomeInboxRow } from "./HomeInbox";
 import { SortableBotList } from "../bots/SortableBotList";
-import { useBotRunSettlement } from "../bots/useBots";
 import { HomeBotComposer } from "./HomeBotComposer";
 import type { useHomeBots } from "./useHomeBots";
 
@@ -29,6 +32,8 @@ export function HomeBotsSection(props: {
   readonly searchQuery: string;
   readonly onSelectBot: (environmentId: EnvironmentId, botId: string) => void;
 }) {
+  const gt = useGT();
+  const query = props.searchQuery.trim().toLocaleLowerCase();
   const shells = useMemo(
     () =>
       new Map(
@@ -53,49 +58,80 @@ export function HomeBotsSection(props: {
       bots: entries.map((entry) => entry.bot),
     }));
   }, [props.bots.bots]);
+  const matches = query
+    ? mainViewEntries({ threads: props.threads, bots: props.bots.bots }).flatMap((entry) => {
+        if (entry.kind !== "bot") return [];
+        const environment =
+          props.environmentLabels.size > 1
+            ? props.environmentLabels.get(entry.environmentId)
+            : undefined;
+        const match = mainViewSearchDetail(entry, query, [environment]);
+        return match === null ? [] : [{ entry, match, environment }];
+      })
+    : null;
   const pins = pinnedBotMenuThreads(props.threads, props.bots.bots, props.searchQuery);
-  if (props.bots.bots.length === 0 && props.bots.errors.length === 0 && pins.length === 0)
-    return null;
+  const showBots = matches ? matches.length > 0 : groups.length > 0 || props.bots.errors.length > 0;
+  if (!showBots && pins.length === 0) return null;
   return (
     <View className="mb-4 px-4">
-      <Text
-        accessibilityRole="header"
-        className="px-1 pb-2 text-sm font-t3-medium text-foreground-muted"
-      >
-        Bots
-      </Text>
-      <HomeBotControls
-        bots={props.bots}
-        environmentLabels={props.environmentLabels}
-        onSelectBot={props.onSelectBot}
-      />
-      {groups.map(({ environmentId, entries, bots }) => (
-        <SortableBotList
-          key={environmentId}
-          environmentId={environmentId}
-          bots={bots}
-          renderBot={(bot) => (
-            <HomeBotRow
-              entry={entries.find((entry) => entry.bot.id === bot.id)!}
-              shell={shells.get(scopedThreadKey(environmentId, bot.homeThreadId))}
-              environmentLabel={
-                props.environmentLabels.size > 1
-                  ? props.environmentLabels.get(environmentId)
-                  : undefined
-              }
-              now={props.now}
-              onSelectBot={props.onSelectBot}
+      {showBots ? (
+        <Text
+          accessibilityRole="header"
+          className="px-1 pb-2 text-sm font-t3-medium text-foreground-muted"
+        >
+          {gt`Bots`}
+        </Text>
+      ) : null}
+      {matches ? (
+        matches.map(({ entry, match, environment }) => (
+          <HomeInboxRow
+            key={scopedThreadKey(entry.environmentId, entry.bot.homeThreadId)}
+            entry={entry}
+            now={props.now}
+            view="search"
+            match={match}
+            environment={environment}
+            project={undefined}
+            onOpen={() => props.onSelectBot(entry.environmentId, entry.bot.id)}
+            onEditGroup={undefined}
+          />
+        ))
+      ) : (
+        <>
+          <HomeBotControls
+            bots={props.bots}
+            environmentLabels={props.environmentLabels}
+            onSelectBot={props.onSelectBot}
+          />
+          {groups.map(({ environmentId, entries, bots }) => (
+            <SortableBotList
+              key={environmentId}
+              environmentId={environmentId}
+              bots={bots}
+              renderBot={(bot) => (
+                <HomeBotRow
+                  entry={entries.find((entry) => entry.bot.id === bot.id)!}
+                  shell={shells.get(scopedThreadKey(environmentId, bot.homeThreadId))}
+                  environmentLabel={
+                    props.environmentLabels.size > 1
+                      ? props.environmentLabels.get(environmentId)
+                      : undefined
+                  }
+                  now={props.now}
+                  onSelectBot={props.onSelectBot}
+                />
+              )}
             />
-          )}
-        />
-      ))}
+          ))}
+        </>
+      )}
       {pins.length > 0 ? (
         <View>
           <Text
             accessibilityRole="header"
             className="px-1 pt-4 pb-2 text-sm font-t3-medium text-foreground-muted"
           >
-            Pinned threads
+            {gt`Pinned threads`}
           </Text>
           {pins.map((thread) => (
             <Pressable
@@ -128,28 +164,28 @@ function HomeBotRow(props: {
   readonly onSelectBot: (environmentId: EnvironmentId, botId: string) => void;
 }) {
   const gt = useGT();
-  const { bot, environmentId, refresh } = props.entry;
+  const resolve = useMessages();
+  const { bot, environmentId } = props.entry;
   const needsYou = botNeedsYou(props.shell);
   const unread = botHasUnreadReply(bot, props.shell);
   const status = botThreadShellStatus(props.shell, bot);
-  const working = status === "working";
   const openItemCount = countOpenItems(props.shell?.openItems);
-  const statusText = props.shell?.hasPendingApprovals
-    ? "Needs approval"
-    : props.shell?.hasPendingUserInput
-      ? "Needs input"
-      : openItemCount > 0
-        ? openItemCount === 1
-          ? "1 open item"
-          : `${openItemCount} open items`
-        : botThreadShellStatusLabel(status);
-  useBotRunSettlement(working, refresh);
+  const statusText =
+    mainViewRequestLabel(props.shell, resolve) ?? botThreadShellStatusLabel(status, resolve);
   const lastActivity = props.shell?.latestRun?.completedAt ?? props.shell?.updatedAt ?? null;
-  const time = botStatusLabel({ working: false, paused: false, lastActivity }, props.now);
+  const time = lastActivity ? relativeTime(lastActivity, props.now, resolve) : gt`Idle`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${bot.name}${props.environmentLabel ? `, ${props.environmentLabel}` : ""}${bot.paused ? ", paused" : ""}${needsYou ? ", needs you" : unread ? `, ${gt`Unread reply`}` : ""}, ${statusText ?? time}`}
+      accessibilityLabel={[
+        bot.name,
+        props.environmentLabel,
+        bot.paused && gt`Paused`,
+        needsYou ? gt`Needs you` : unread && gt`Unread reply`,
+        statusText ?? time,
+      ]
+        .filter(Boolean)
+        .join(", ")}
       className="flex-row items-center gap-3 border-b border-border-subtle px-1 py-3 active:opacity-70"
       onPress={() => props.onSelectBot(environmentId, bot.id)}
     >
@@ -178,7 +214,7 @@ function HomeBotRow(props: {
               </Text>
             </View>
           ) : null}
-          {bot.paused ? <Text className="text-xs text-foreground-muted">Paused</Text> : null}
+          {bot.paused ? <Text className="text-xs text-foreground-muted">{gt`Paused`}</Text> : null}
           {lastActivity ? <Text className="text-xs text-foreground-muted">{time}</Text> : null}
         </View>
         <Text
@@ -188,7 +224,7 @@ function HomeBotRow(props: {
           }
         >
           {props.environmentLabel ? `${props.environmentLabel} · ` : ""}
-          {statusText ?? bot.lastReply?.text ?? "Open conversation"}
+          {statusText ?? bot.lastReply?.text ?? gt`Open conversation`}
         </Text>
       </View>
     </Pressable>
@@ -200,6 +236,7 @@ export function HomeBotControls({
   environmentLabels,
   onSelectBot,
 }: Pick<Parameters<typeof HomeBotsSection>[0], "bots" | "environmentLabels" | "onSelectBot">) {
+  const gt = useGT();
   return (
     <>
       {bots.bots.length > 0 ? (
@@ -213,10 +250,10 @@ export function HomeBotControls({
         <View key={entry.environmentId} className="flex-row items-center gap-3 py-3">
           <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-danger-foreground">
             {environmentLabels.size > 1 ? `${environmentLabels.get(entry.environmentId)} · ` : ""}
-            Could not load bots: {entry.error}
+            {gt`Could not load bots`} · {entry.error}
           </Text>
           <Pressable accessibilityRole="button" onPress={entry.refresh} className="p-2">
-            <Text className="text-sm text-primary-text">Try again</Text>
+            <Text className="text-sm text-primary-text">{gt`Try again`}</Text>
           </Pressable>
         </View>
       ))}

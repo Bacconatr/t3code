@@ -1,6 +1,6 @@
 import { useFocusEffect } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import { AppState } from "react-native";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -30,12 +30,4 @@ function useBotQueryRefresh(refresh: () => void) {
       return () => subscription.remove();
     }, [refresh]),
   );
-}
-
-export function useBotRunSettlement(working: boolean, refresh: () => void) {
-  const wasWorking = useRef(working);
-  useEffect(() => {
-    if (wasWorking.current && !working) refresh();
-    wasWorking.current = working;
-  }, [working, refresh]);
 }

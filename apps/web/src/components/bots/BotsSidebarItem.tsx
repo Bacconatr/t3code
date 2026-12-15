@@ -1,5 +1,5 @@
+import { useGT } from "gt-react";
 import { BotIcon } from "lucide-react";
-import { useCallback } from "react";
 
 import { useOpenBots } from "./useOpenBots";
 import { useBotsNeedsYouCount } from "./useEnvironmentBots";
@@ -11,16 +11,18 @@ export function BotsSidebarItem({
   readonly closeMobileSidebar: () => void;
 }) {
   const openBots = useOpenBots();
+  const gt = useGT();
   const count = useBotsNeedsYouCount();
-  const handleClick = useCallback(() => {
+  const label = gt`Bots inbox`;
+  const handleClick = () => {
     closeMobileSidebar();
     void openBots();
-  }, [closeMobileSidebar, openBots]);
+  };
 
   return (
     <SidebarUtilityItem
       icon={<BotIcon />}
-      label={count > 0 ? `Bots, ${count} need you` : "Bots"}
+      label={count > 0 ? `${label} · ${count}` : label}
       count={count}
       onClick={handleClick}
     />

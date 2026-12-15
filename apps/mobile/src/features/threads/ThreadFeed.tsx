@@ -1808,7 +1808,7 @@ function AgentMessageFoldHeader(props: {
       }
       accessibilityState={{ expanded: props.expanded }}
       hitSlop={4}
-      className="min-h-10 flex-row items-center gap-1.5 px-3.5 py-2"
+      className="min-h-10 flex-row items-center gap-1.5 px-3.5 py-2 android:min-h-[48px]"
       onPress={() => {
         void Haptics.selectionAsync();
         props.onToggle();

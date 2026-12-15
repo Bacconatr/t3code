@@ -3,6 +3,7 @@ import { NativeThemeHost } from "./NativeThemeHost.android";
 import {
   FilledIconButton,
   FilledTonalIconButton,
+  IconToggleButton,
   IconButton as ComposeIconButton,
 } from "@expo/ui/jetpack-compose";
 import { semantics, size } from "@expo/ui/jetpack-compose/modifiers";
@@ -37,46 +38,33 @@ export function IconButton(props: IconButtonProps) {
         : variant === "tonal"
           ? "accent-secondary-foreground"
           : (props.tintColorClassName ?? "accent-foreground");
-  // Expo's semantics modifier has no selected state, so React Native labels toggles.
-  const toggle = props.selected !== undefined;
-  const dimensions = size(buttonSize, buttonSize);
+  const button = {
+    enabled: !props.disabled,
+    modifiers: [
+      size(buttonSize, buttonSize),
+      semantics({ contentDescription: props.accessibilityLabel }),
+    ],
+    colors:
+      variant === "standard"
+        ? undefined
+        : { containerColor, disabledContainerColor: colors["--color-subtle-strong"] },
+  };
   return (
-    <View
-      {...(toggle && {
-        accessible: true,
-        accessibilityLabel: props.accessibilityLabel,
-        accessibilityRole: "button",
-        accessibilityState: { disabled: Boolean(props.disabled), selected: props.selected },
-        accessibilityActions: [{ name: "activate" }],
-        onAccessibilityAction: () => {
-          if (!props.disabled) props.onPress?.();
-        },
-      })}
-      style={{ width: buttonSize, height: buttonSize }}
-    >
-      <View importantForAccessibility={toggle ? "no-hide-descendants" : "auto"}>
-        <NativeThemeHost
-          ignoreSafeAreaKeyboardInsets
-          style={{ width: buttonSize, height: buttonSize }}
-        >
-          <Component
-            onClick={props.onPress}
-            enabled={!props.disabled}
-            modifiers={
-              toggle
-                ? [dimensions]
-                : [dimensions, semantics({ contentDescription: props.accessibilityLabel })]
-            }
-            colors={
-              variant === "standard"
-                ? undefined
-                : { containerColor, disabledContainerColor: colors["--color-subtle-strong"] }
-            }
-          >
+    <View style={{ width: buttonSize, height: buttonSize }}>
+      <NativeThemeHost
+        ignoreSafeAreaKeyboardInsets
+        style={{ width: buttonSize, height: buttonSize }}
+      >
+        {props.selected === undefined ? (
+          <Component {...button} onClick={props.onPress}>
             {null}
           </Component>
-        </NativeThemeHost>
-      </View>
+        ) : (
+          <IconToggleButton {...button} checked={props.selected} onCheckedChange={props.onPress}>
+            {null}
+          </IconToggleButton>
+        )}
+      </NativeThemeHost>
       {/* Keep RN SVG measurement outside Compose; the native button owns touch and ripple. */}
       <View
         importantForAccessibility="no-hide-descendants"

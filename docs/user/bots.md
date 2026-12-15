@@ -17,13 +17,24 @@ Put a `bot.json` in the folder:
 
 Add an optional `charter.md` describing the bot's job. Schedules that target the home thread belong to the bot automatically. Create them in **Settings → Scheduled Tasks**.
 
+## Catch up
+
+Open **Bots inbox** from the sidebar, search for **Inbox** in the command palette, or choose **View → Open Bots** on desktop. On mobile, use the filters at the top of **Chats**. The counts are conversations, so a bot with three open questions counts once.
+
+- **Needs you** brings together questions and approvals from bots, your chats, and their workers. Answer an open item here, or tap the question on mobile. Open the conversation to review a permission request.
+- **Updates** shows unread replies and failures. Open the conversation or use **Mark as read** to clear an update across devices.
+- **Working** shows work still in progress.
+- **Resolved** keeps answers and dropped items handy for 24 hours. Choose **Reopen** to bring one back.
+
+Snoozing a question sets it aside until the wake time. A new question can bring the conversation back sooner. In the Inbox sidebar, search by bot, project, branch, group, open question, or latest bot reply. Use the arrow keys to move through matches and Enter to open one.
+
 ## Talk to a bot
 
-Open **Bots** from the sidebar, the command palette, or **View → Open Bots** on desktop. On mobile, use the **Bots** section of the Home screen. Messages and images you send go to the home thread. Activity from schedules and other threads collapses into a summary you can expand. Tap a worker to open its thread.
+Choose **Message a bot** in the Inbox or on mobile Home. Pick the recipient yourself, or start typing to get a suggestion. When your bots share one environment, your text-generation model can suggest a bot using the `job:` line in each bot's `charter.md`. Check the recipient before sending. Your message joins the bot’s queue and opens its chat.
 
-To message whichever bot owns a topic, type into the composer at the top of the mobile Home **Bots** section, or on the **Bots** page before you pick a bot. Your text-generation model suggests a bot from the `job:` line in each bot's `charter.md`; tap the suggestion to pick a different bot. Sending delivers the message to that bot's home thread and opens its chat. Suggestions appear only when all your bots are in one environment.
+You can switch views and come back to an unfinished message or answer. Drafts stay in memory on this device for up to 15 minutes after you leave the view. Reloading the app clears them.
 
-When a bot is waiting on an approval or an answer, its chat says so and links to the home thread, where you respond. **Stop** ends the bot's current turn.
+Open a bot to send messages and images directly to its home thread. Activity from schedules and other threads collapses into a summary you can expand. Tap a worker to open its thread. **Stop** ends the bot's current turn.
 
 **About** shows the bot's model, schedules, charter and workers, and opens the full home thread when you need every tool call.
 

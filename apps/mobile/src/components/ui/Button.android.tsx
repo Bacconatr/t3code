@@ -10,7 +10,8 @@ import {
   Text,
   TextButton,
 } from "@expo/ui/jetpack-compose";
-import { defaultMinSize, fillMaxWidth, size } from "@expo/ui/jetpack-compose/modifiers";
+import { defaultMinSize, fillMaxWidth, semantics, size } from "@expo/ui/jetpack-compose/modifiers";
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { useControlTheme } from "./useControlTheme";
@@ -19,6 +20,7 @@ import type { ButtonProps } from "./Button";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 
 export function Button(props: ButtonProps) {
+  const gt = useGT();
   const { colors } = useControlTheme();
   const typography = useScaledTextRole("footnote");
   const { scale, mediumIconSize } = useAndroidControlSizing();
@@ -45,75 +47,63 @@ export function Button(props: ButtonProps) {
           : tone === "text"
             ? colors["--color-primary-text"]
             : colors["--color-secondary-foreground"];
+  const description = [
+    props.accessibilityLabel ?? props.label,
+    props.loading && gt`Loading…`,
+    props.accessibilityHint,
+  ]
+    .filter(Boolean)
+    .join(". ");
   return (
-    <View
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityHint={props.accessibilityHint}
-      accessibilityState={{
-        disabled: Boolean(props.disabled || props.loading),
-        busy: Boolean(props.loading),
-      }}
-      accessibilityActions={[{ name: "activate" }]}
-      onAccessibilityAction={() => {
-        if (!props.disabled && !props.loading) props.onPress();
-      }}
+    <NativeThemeHost
+      matchContents={props.fullWidth ? { vertical: true } : true}
+      ignoreSafeAreaKeyboardInsets
       style={[
         props.fullWidth ? { width: "100%" } : { alignSelf: "flex-start" },
         props.disabled && { opacity: 0.5 },
       ]}
     >
-      <View importantForAccessibility="no-hide-descendants">
-        <NativeThemeHost
-          matchContents={props.fullWidth ? { vertical: true } : true}
-          ignoreSafeAreaKeyboardInsets
-          style={props.fullWidth ? { width: "100%" } : { alignSelf: "flex-start" }}
-        >
-          <Component
-            enabled={!props.disabled && !props.loading}
-            onClick={props.onPress}
-            modifiers={[
-              defaultMinSize({ minHeight: 48 }),
-              ...(props.fullWidth ? [fillMaxWidth()] : []),
-            ]}
-            colors={{
-              containerColor,
-              contentColor,
-              disabledContainerColor: colors["--color-subtle-strong"],
-              disabledContentColor: colors["--color-foreground-muted"],
-            }}
-          >
-            <Row verticalAlignment="center">
-              {props.loading ? (
-                <>
-                  <LoadingIndicator
-                    modifiers={[size(mediumIconSize, mediumIconSize)]}
-                    color={colors["--color-foreground-muted"]}
+      <Component
+        enabled={!props.disabled && !props.loading}
+        onClick={props.onPress}
+        modifiers={[
+          defaultMinSize({ minHeight: 48 }),
+          semantics({ contentDescription: description }),
+          ...(props.fullWidth ? [fillMaxWidth()] : []),
+        ]}
+        colors={{
+          containerColor,
+          contentColor,
+          disabledContainerColor: colors["--color-subtle-strong"],
+          disabledContentColor: colors["--color-foreground-muted"],
+        }}
+      >
+        <Row verticalAlignment="center">
+          {props.loading ? (
+            <>
+              <LoadingIndicator
+                modifiers={[size(mediumIconSize, mediumIconSize)]}
+                color={colors["--color-foreground-muted"]}
+              />
+              <Box modifiers={[size(8 * scale, 1)]} />
+            </>
+          ) : props.icon ? (
+            <>
+              <RNHostView matchContents modifiers={[size(mediumIconSize, mediumIconSize)]}>
+                <View style={{ width: mediumIconSize, height: mediumIconSize }}>
+                  <SymbolView
+                    name={props.icon}
+                    size={mediumIconSize}
+                    tintColor={props.disabled ? colors["--color-foreground-muted"] : contentColor}
                   />
-                  <Box modifiers={[size(8 * scale, 1)]} />
-                </>
-              ) : props.icon ? (
-                <>
-                  <RNHostView matchContents modifiers={[size(mediumIconSize, mediumIconSize)]}>
-                    <View style={{ width: mediumIconSize, height: mediumIconSize }}>
-                      <SymbolView
-                        name={props.icon}
-                        size={mediumIconSize}
-                        tintColor={
-                          props.disabled ? colors["--color-foreground-muted"] : contentColor
-                        }
-                      />
-                    </View>
-                  </RNHostView>
-                  <Box modifiers={[size(8 * scale, 1)]} />
-                </>
-              ) : null}
-              <Text style={{ ...typography, fontWeight: "500" }}>{props.label}</Text>
-            </Row>
-          </Component>
-        </NativeThemeHost>
-      </View>
-    </View>
+                </View>
+              </RNHostView>
+              <Box modifiers={[size(8 * scale, 1)]} />
+            </>
+          ) : null}
+          <Text style={{ ...typography, fontWeight: "500" }}>{props.label}</Text>
+        </Row>
+      </Component>
+    </NativeThemeHost>
   );
 }
