@@ -186,6 +186,7 @@ const handlers = {
   notify_owner: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.requireMcpCapability("orchestration").pipe(
+        Effect.tapError((cause) => Effect.logDebug("notify_owner capability denied", cause)),
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({

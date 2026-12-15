@@ -3713,6 +3713,7 @@ export default function Sidebar({
             : null
         }
         activeGroup={outline?.active}
+        groupTint={groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined}
         layout={rowLayout}
         section={section}
         navigationParent={
@@ -3787,6 +3788,7 @@ export default function Sidebar({
       <SidebarThreadGroup
         key={outline.id}
         outline={outline}
+        tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
         canEdit={canOperateThreads(outline.members)}
         canSettle={canOperateThreads(outline.members, true)}
         canPin={

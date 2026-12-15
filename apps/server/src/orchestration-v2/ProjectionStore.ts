@@ -11753,13 +11753,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const rows = yield* sql<SettlementThreadRow>`
             SELECT t.thread_id, t.payload_json,
               (
-                SELECT node.payload_json FROM orchestration_v2_projection_nodes node
-                WHERE node.thread_id = t.thread_id AND node.run_id IS NULL
-                  AND node.kind = 'root_turn' AND r.run_id IS NULL
-                  AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                SELECT payload_json FROM (
+                  SELECT node.payload_json, MAX(COALESCE(node.started_at, '') || char(0) || node.node_id)
+                  FROM orchestration_v2_projection_nodes node
+                  WHERE node.thread_id = t.thread_id AND node.run_id IS NULL
+                    AND node.kind = 'root_turn' AND r.run_id IS NULL
+                    AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                   AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
-                ORDER BY node.started_at DESC, node.node_id DESC
-                LIMIT 1
+                )
               ) AS latest_runless_root_node,
               r.run_id AS latest_run_id,
               r.status AS latest_run_status,

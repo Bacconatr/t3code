@@ -142,7 +142,7 @@ const recordingThreads = (
       dispatch: (command) => {
         commands.push(command);
         onDispatch(command, commands.length);
-        return Effect.succeed({} as never);
+        return Effect.succeed({ replayed: false, storedEvents: [] } as never);
       },
     }),
     ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),

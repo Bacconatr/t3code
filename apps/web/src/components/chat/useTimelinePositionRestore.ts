@@ -133,7 +133,7 @@ export function startTimelinePositionRestore({
   // Reading history or finding: follow lets go before the restore claims the viewport.
   if (position?.atEnd === false || releaseForFind) viewport.navigate({ releasesFollow: true });
   const releaseScrollHold = viewport.holdProgrammaticScroll();
-  const restoresToEnd = position?.atEnd !== false;
+  const restoresToEnd = target === null;
   const releaseEndHold = restoresToEnd ? viewport.holdRestoreToEnd() : () => {};
   const stop = () => {
     cancelled = true;

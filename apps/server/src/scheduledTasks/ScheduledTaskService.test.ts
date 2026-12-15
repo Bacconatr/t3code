@@ -825,6 +825,7 @@ it.effect("a declined steer reads as queued until its own run starts, however lo
     const queuedWaits = yield* Ref.make(0);
     const waitingAgain = yield* Deferred.make<void>();
     const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(NodeServices.layer),
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -946,6 +947,7 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
     // read and the retry.
     const shellProjects = yield* Ref.make([promoted, scratch, promoted]);
     const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(NodeServices.layer),
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),

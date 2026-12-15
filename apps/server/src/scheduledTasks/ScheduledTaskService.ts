@@ -2176,8 +2176,8 @@ ${checkOutput}`
       },
     );
 
-    const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
-      "ScheduledTaskService.upsert",
+    const saveResolvedTask: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
+      "ScheduledTaskService.saveResolvedTask",
     )(
       function* (input) {
         // A webhook task the policy blocks can still be edited while it is off.
@@ -2277,7 +2277,7 @@ ${checkOutput}`
             : input.schedule.type === "once"
               ? { type: "once", runAt: iso(DateTime.makeUnsafe(input.schedule.runAt)) }
               : input.schedule;
-        let webhook: Parameters<typeof saveTask>[4];
+        let webhook: Parameters<typeof saveTask>[5];
         if (input.schedule.type === "webhook") {
           const existing = existingTask === null ? null : yield* findWebhookCredentials(id);
           const token = existing?.token ?? (yield* newWebhookToken);
@@ -2311,10 +2311,6 @@ ${checkOutput}`
           webhook = { token: null, secret: null, secretChanged: true };
         }
         const enabled = input.enabled && pausedBots.length === 0;
-        const workspaceStrategy = yield* resolveWorkspaceStrategy(
-          input.projectId,
-          input.workspaceStrategy,
-        );
         const scheduleUnchanged =
           existingTask !== null &&
           existingTask.enabled === enabled &&
@@ -2333,7 +2329,7 @@ ${checkOutput}`
           threadId,
           threadMode,
           sendMode: input.sendMode ?? existingTask?.sendMode ?? "queue",
-          workspaceStrategy,
+          workspaceStrategy: input.workspaceStrategy,
           modelSelection: input.modelSelection,
           runtimeMode: input.runtimeMode,
           interactionMode: input.interactionMode,
@@ -2376,6 +2372,16 @@ ${checkOutput}`
       },
       (effect) => withBotPauseLock(effect),
     );
+
+    const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
+      "ScheduledTaskService.upsert",
+    )(function* (input) {
+      const workspaceStrategy = yield* resolveWorkspaceStrategy(
+        input.projectId,
+        input.workspaceStrategy,
+      );
+      return yield* saveResolvedTask({ ...input, workspaceStrategy });
+    });
 
     const setEnabled: ScheduledTaskService["Service"]["setEnabled"] = Effect.fn(
       "ScheduledTaskService.setEnabled",

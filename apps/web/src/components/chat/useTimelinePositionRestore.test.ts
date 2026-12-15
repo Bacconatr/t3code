@@ -109,6 +109,9 @@ describe("startTimelinePositionRestore", () => {
       rememberedPosition: undefined,
       citationPending: false,
       releaseForFind: false,
+      anchorLastUserMessage: false,
+      onAligned: () => {},
+      onLeftEnd: () => {},
       onPositioned: () => {},
     });
     const userInputBeforeFirstCorrection = async (navigation: TimelineNavigation) => {
