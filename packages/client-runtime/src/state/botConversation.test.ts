@@ -27,7 +27,6 @@ import {
   threadsWithoutBotHomes,
   pinnedBotMenuThreads,
   mainViewEntries,
-  mainViewInbox,
   parseThreadLink,
   rewriteThreadLinks,
   botChatHistoryStart,
@@ -41,10 +40,7 @@ import {
   buildBotChat,
   slackMarkupToMarkdown,
   shouldLoadEarlierBotChatHistory,
-  botMessageRecipient,
   botRouteEnvironment,
-  botRouteKey,
-  botRouteRequest,
   botRouteText,
   orderBotWorkers,
 } from "./botConversation.ts";
@@ -75,47 +71,6 @@ describe("bot routing input", () => {
     expect(botRouteText("deployment")).toBeNull();
     expect(botRouteText("fix it")).toBeNull();
     expect(botRouteText("   ")).toBeNull();
-  });
-
-  it("never reuses an old suggestion while editing or redirects a manual pick to another home", () => {
-    const environmentId = EnvironmentId.make("local");
-    const ops = { environmentId, bot: { id: "ops", homeThreadId: ThreadId.make("ops") } };
-    const docs = { environmentId, bot: { id: "docs", homeThreadId: ThreadId.make("docs") } };
-    const bots = [ops, docs];
-    const message = "Publish release notes";
-    const suggestion = { botId: "docs" };
-    const pending = botRouteRequest(bots, null, "Check the staging cluster", message);
-    expect(botMessageRecipient(bots, null, pending, suggestion)).toBeNull();
-    const current = botRouteRequest(bots, null, message, message);
-    expect(botMessageRecipient(bots, null, current, suggestion)).toBe(docs);
-    const picked = botRouteKey(ops);
-    expect(botRouteRequest(bots, picked, message, message)).toBeNull();
-    expect(botMessageRecipient(bots, picked, current, suggestion)).toBe(ops);
-    expect(
-      botMessageRecipient(
-        [{ ...ops, environmentId: EnvironmentId.make("remote") }],
-        picked,
-        null,
-        null,
-      ),
-    ).toBeNull();
-    expect(
-      botMessageRecipient(
-        [{ environmentId, bot: { ...ops.bot, homeThreadId: ThreadId.make("new") } }],
-        picked,
-        null,
-        null,
-      ),
-    ).toBeNull();
-    expect(botMessageRecipient([ops], null, null, null)).toBe(ops);
-    expect(
-      botMessageRecipient(
-        [{ environmentId, bot: { ...ops.bot, homeThreadArchived: true } }],
-        null,
-        null,
-        null,
-      ),
-    ).toBeNull();
   });
 
   it("routes only when every bot lives in one environment", () => {
@@ -1494,79 +1449,6 @@ describe("home bot threads", () => {
     expect(entries(true, "failed")).toEqual([["owner", null]]);
   });
 
-  it("parks snoozed bots and hides snoozed chats until their questions are due", () => {
-    const snoozedAt = "2026-11-02T05:00:00.000Z";
-    const snoozedUntil = "2026-11-02T06:00:00.000Z";
-    const threads = [homeThreadId, ThreadId.make("owner")].map((id) =>
-      presentThreadShell(environmentId, {
-        ...v2ThreadShell,
-        id,
-        snoozedAt: at(snoozedAt),
-        snoozedUntil: at(snoozedUntil),
-        openItems: [
-          {
-            id: OpenItemId.make(`question-${id}`),
-            threadId: id,
-            title: "Ready?",
-            status: "open",
-            createdAt: snoozedAt,
-            updatedAt: snoozedAt,
-            resolvedAt: null,
-          },
-        ],
-      }),
-    );
-    const entries = mainViewEntries({ threads, bots: [{ bot, environmentId }] });
-    const snoozed = mainViewInbox(entries, threads, snoozedAt);
-    expect(snoozed["needs-you"]).toEqual([]);
-    expect(snoozed.activity).toMatchObject([{ kind: "bot", attention: null, activityAt: null }]);
-    expect(mainViewInbox(entries, threads, snoozedUntil)["needs-you"]).toHaveLength(2);
-  });
-
-  it("keeps an unanswered worker item visible across visits, resolution and reopening", () => {
-    const createdAt = "2026-11-02T01:00:00.000Z";
-    const updatedAt = "2026-11-02T05:00:00.000Z";
-    const worker = (status: "open" | "answered") =>
-      presentThreadShell(environmentId, {
-        ...v2ThreadShell,
-        id: homeThreadId,
-        creationSource: "mcp",
-        settledOverride: "settled",
-        lastVisitedAt: at(updatedAt),
-        openItems: [
-          {
-            id: OpenItemId.make("question"),
-            threadId: homeThreadId,
-            title: "Choose a release channel",
-            status,
-            createdAt,
-            updatedAt,
-            resolvedAt: status === "open" ? null : updatedAt,
-          },
-        ],
-      });
-    const inbox = (status: "open" | "answered", now = updatedAt) => {
-      const threads = [worker(status)];
-      const entries = mainViewEntries({
-        threads,
-        bots: [{ bot, environmentId: otherEnvironmentId }],
-      });
-      return mainViewInbox(entries, threads, now);
-    };
-    expect(inbox("answered")["needs-you"]).toEqual([]);
-    expect(inbox("answered").resolved).toMatchObject([
-      {
-        kind: "thread",
-        thread: { environmentId, id: homeThreadId },
-        items: [{ status: "answered" }],
-      },
-    ]);
-    expect(inbox("answered", "2026-11-03T05:00:00.000Z").resolved).toEqual([]);
-    expect(inbox("open")["needs-you"]).toMatchObject([
-      { kind: "thread", thread: { environmentId, id: homeThreadId }, activityAt: updatedAt },
-    ]);
-  });
-
   it("ranks bots and listed owner threads by attention and keeps quiet bots in input order", () => {
     const pinnedAt = DateTime.makeUnsafe("2026-11-01T00:00:00Z");
     const child = { parentThreadId: homeThreadId, rootThreadId: homeThreadId };
@@ -1652,7 +1534,6 @@ describe("home bot threads", () => {
         lastVisitedAt: at(time(5)),
       },
       { id: "unread-bot", hour: 18, ...poll },
-      { id: "quiet-check", hour: 11, ...poll, latestRunQuiet: true, lastVisitedAt: at(time(6)) },
       {
         id: "unread-thread",
         hour: 17,
@@ -1701,7 +1582,6 @@ describe("home bot threads", () => {
       ["unread-thread", time(7)],
       ["working-thread", time(6)],
       ["web", time(12)],
-      ["quiet-check", time(11)],
       ["mobile", time(10)],
       ["pinned-settled", time(9)],
       ["pinned-mcp", time(8)],
@@ -1710,11 +1590,6 @@ describe("home bot threads", () => {
       ["a-quiet-bot", null],
       ["seen-failed-bot", null],
     ]);
-    expect(
-      mainViewInbox(entries, threads, time(13)).updates.map((entry) =>
-        entry.kind === "bot" ? entry.bot.id : entry.thread.id,
-      ),
-    ).toEqual(["failed-bot", "unread-bot", "unread-thread"]);
   });
 
   it("moves only the bot home out of the ordinary list, preserving workers and order", () => {

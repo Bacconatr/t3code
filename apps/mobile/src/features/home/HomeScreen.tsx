@@ -1,7 +1,4 @@
-import {
-  createListedThreadGroupsCache,
-  threadGroups,
-} from "@t3tools/client-runtime/state/thread-groups";
+import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -13,12 +10,9 @@ import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSi
 import {
   mainViewEntries,
   threadsWithoutBotHomes,
-  mainViewSearchDetail,
-  mainViewThreadRef,
-  mainViewInbox,
-  type MainViewEntry,
-  type MainViewFilter,
+  type MainViewBotEntry,
 } from "@t3tools/client-runtime/state/bot-conversation";
+import { threadGroupRows, threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef, LegendListState } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -142,7 +136,7 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { HomeBotControls } from "./HomeBotsSection";
-import { HomeInboxFilters, HomeInboxRow } from "./HomeInbox";
+import { MainViewBotRow } from "./MainViewBotRow";
 import { HomeMorningCards } from "./HomeMorningCard";
 import { useHomeBots } from "./useHomeBots";
 import { deriveHomeEmptyState } from "./home-empty-state";
@@ -156,25 +150,13 @@ import {
 type HomeContentItem =
   | ThreadListRowItem
   | {
-      readonly type: "inbox";
+      readonly type: "bot";
       readonly key: string;
-      readonly entry: MainViewEntry;
-      readonly view: MainViewFilter | "search" | null;
-      readonly match: string | null;
+      readonly entry: MainViewBotEntry;
       readonly now: number;
     };
 
 type HomeListItem = HomeContentItem | ThreadListShelfSpacerItem;
-
-function inboxRow(
-  entry: MainViewEntry,
-  now: number,
-  view: MainViewFilter | "search" | null,
-  match: string | null = null,
-): HomeContentItem {
-  const { environmentId, threadId } = mainViewThreadRef(entry);
-  return { type: "inbox", key: `inbox:${environmentId}:${threadId}`, entry, view, match, now };
-}
 
 function homeListItems(
   items: ReadonlyArray<ThreadListRowItem>,
@@ -185,42 +167,40 @@ function homeListItems(
     EnvironmentThreadShell,
     Extract<ThreadListRowItem, { type: "list-thread" }>
   >();
-  const headings = new Map<string, Extract<ThreadListRowItem, { type: "list-group" }>>();
   const pending: ThreadListRowItem[] = [];
   let shelfStart = 0;
   for (const item of items) {
     if (item.type === "list-thread") pinnedAndActive.set(item.item.thread, item);
     else if (item.type === "list-pending") pending.push(item);
-    else if (item.type === "list-group") headings.set(item.heading.group.id, item);
     else break;
     shelfStart++;
   }
-  const membersByGroup = threadGroups(
-    entries.flatMap((entry) =>
-      entry.kind === "thread" && entry.thread.group && pinnedAndActive.has(entry.thread)
-        ? [entry.thread]
-        : [],
-    ),
-  );
+  const attentionGroups = new Set<string>();
+  const groupedThreads = entries.flatMap((entry) => {
+    if (entry.kind !== "thread" || !entry.thread.group || !pinnedAndActive.has(entry.thread)) {
+      return [];
+    }
+    if (entry.attention === "needs-you") attentionGroups.add(entry.thread.group.id);
+    return [entry.thread];
+  });
+  const membersByGroup = threadGroups(groupedThreads);
+  const outlines = threadGroupRows(groupedThreads);
   const activityRows = entries.flatMap((entry): HomeContentItem[] => {
-    if (entry.kind === "bot") return [inboxRow(entry, now, null)];
+    if (entry.kind === "bot") {
+      return [{ type: "bot", key: `bot:${entry.environmentId}:${entry.bot.id}`, entry, now }];
+    }
     const { thread } = entry;
     const row = pinnedAndActive.get(thread);
-    if (!thread.group) return row ? [row] : [];
-    const heading = headings.get(thread.group.id);
-    if (!heading || (!row && !heading.heading.collapsed)) return [];
-    headings.delete(thread.group.id);
-    const members = membersByGroup.get(thread.group.id) ?? [];
-    return [
-      heading,
-      ...members.map((member, index) => {
-        const item = pinnedAndActive.get(member)!;
-        const groupEnd = index === members.length - 1;
-        return !!item.item.groupEnd === groupEnd
-          ? item
-          : { ...item, item: { ...item.item, groupEnd } };
-      }),
-    ];
+    if (row === undefined) return [];
+    const members =
+      thread.group && !attentionGroups.has(thread.group.id)
+        ? membersByGroup.get(thread.group.id)
+        : null;
+    if (members && members[0] !== thread) return [];
+    return (members ?? [thread]).map((member) => {
+      const item = pinnedAndActive.get(member)!;
+      return { ...item, item: { ...item.item, outline: outlines.get(member) } };
+    });
   });
   return [
     ...pending,
@@ -237,25 +217,17 @@ function homeListItems(
 
 function homeListItemsAreEqual(previous: HomeListItem, item: HomeListItem): boolean {
   if (item.type === "list-shelf-spacer") return previous.type === "list-shelf-spacer";
-  if (item.type === "inbox") {
+  if (item.type === "bot") {
     return (
-      previous.type === "inbox" &&
+      previous.type === "bot" &&
       previous.key === item.key &&
-      previous.view === item.view &&
-      previous.entry.attention === item.entry.attention &&
-      previous.entry.activityAt === item.entry.activityAt &&
-      previous.entry.working === item.entry.working &&
-      previous.match === item.match &&
-      (item.entry.kind === "bot"
-        ? previous.entry.kind === "bot" &&
-          previous.entry.bot === item.entry.bot &&
-          previous.entry.shell === item.entry.shell
-        : previous.entry.kind === "thread" && previous.entry.thread === item.entry.thread) &&
+      previous.entry.bot === item.entry.bot &&
+      previous.entry.shell === item.entry.shell &&
       previous.now === item.now
     );
   }
   return (
-    previous.type !== "inbox" &&
+    previous.type !== "bot" &&
     previous.type !== "list-shelf-spacer" &&
     threadListRowsAreEqual(previous, item)
   );
@@ -554,7 +526,7 @@ export function HomeScreen(props: HomeScreenProps) {
     pickableProjectGroups(projectScopes),
     projectScopeKey,
   );
-  const unscopedHome = !hasSearchQuery && scopedProjectGroup === null;
+  const unscopedHome = !hasSearchQuery && projectScopeKey === null;
   const projectTitleByProjectKey = useMemo(
     () =>
       new Map(
@@ -691,71 +663,16 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
-  const [filter, setFilter] = useState<MainViewFilter | null>(null);
-  const activeFilter = hasSearchQuery ? null : filter;
-  const projectKeys = scopedProjectGroup
-    ? new Set(
-        scopedProjectGroup.projectRefs.map((ref) =>
-          scopedProjectKey(ref.environmentId, ref.projectId),
-        ),
-      )
-    : null;
-  const scopedThreads =
-    selectedEnvironmentId === null && !projectKeys
-      ? props.threads
-      : props.threads.filter(
-          (thread) =>
-            (selectedEnvironmentId === null || thread.environmentId === selectedEnvironmentId) &&
-            (!projectKeys ||
-              projectKeys.has(scopedProjectKey(thread.environmentId, thread.projectId))),
-        );
-  const candidates = mainViewEntries({ threads: scopedThreads, bots });
-  const entries = projectKeys
-    ? candidates.filter((entry) => entry.kind === "thread" || entry.shell !== undefined)
-    : candidates;
-  const inbox = hasSearchQuery ? null : mainViewInbox(entries, scopedThreads, now);
-  const listItems = (() => {
-    const at = Date.parse(now);
-    if (!inbox) {
-      const query = props.searchQuery.trim().toLocaleLowerCase();
-      const listed = new Set(
-        threadListItems.flatMap((item) => (item.type === "list-thread" ? [item.item.thread] : [])),
-      );
-      const matches = entries.flatMap((entry) => {
-        if (
-          entry.kind === "thread" &&
-          (listed.has(entry.thread) || entry.attention !== "needs-you")
-        )
-          return [];
-        const shell = entry.kind === "bot" ? entry.shell : entry.thread;
-        const { environmentId } = mainViewThreadRef(entry);
-        const match = mainViewSearchDetail(entry, query, [
-          shell && searchProjectTitleByKey.get(scopedProjectKey(environmentId, shell.projectId)),
-          searchEnvironmentLabelById?.get(environmentId),
-        ]);
-        return match === null ? [] : [inboxRow(entry, at, "search", match)];
-      });
-      return [...matches, ...threadListItems];
-    }
-    if (activeFilter) {
-      return inbox[activeFilter].map((entry) =>
-        inboxRow(
-          entry,
-          at,
-          activeFilter,
-          activeFilter === "resolved" ? entry.items[0]?.title : null,
-        ),
-      );
-    }
-    return mainView
-      ? homeListItems(threadListItems, inbox.activity, at)
-      : [
-          ...inbox.activity.flatMap((entry) =>
-            entry.kind === "bot" ? [inboxRow(entry, at, null)] : [],
-          ),
-          ...threadListItems,
-        ];
-  })();
+  const entries = unscopedHome ? mainViewEntries({ threads: props.threads, bots }) : null;
+  const listItems =
+    entries === null
+      ? threadListItems
+      : mainView
+        ? homeListItems(threadListItems, entries, Date.parse(now))
+        : [...homeListItems([], entries, Date.parse(now)), ...threadListItems];
+  const refreshBotByEnvironment = new Map(
+    bots.map((entry) => [entry.environmentId, entry.refresh]),
+  );
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread, onNewThreadInProject } = props;
@@ -821,8 +738,7 @@ export function HomeScreen(props: HomeScreenProps) {
       : (workspace?.bottomClearance ?? Math.max(insets.bottom, 16) + fabClearance),
   );
   const listMounted =
-    (hasAnyThreads || hasBots || activeFilter !== null) &&
-    (Platform.OS !== "android" || listItems.length > 0 || hasBots || activeFilter !== null);
+    (hasAnyThreads || hasBots) && (Platform.OS !== "android" || listItems.length > 0 || hasBots);
   const [lastListMounted, setLastListMounted] = useState(listMounted);
   const [remountScrollIndex, setRemountScrollIndex] = useState<ListScrollTarget | undefined>();
   if (lastListMounted !== listMounted) {
@@ -853,7 +769,7 @@ export function HomeScreen(props: HomeScreenProps) {
     scopedProjectGroup?.key ?? null,
     () => listRef.current?.getState(),
   );
-  const jumpItems = listItems.filter((item) => item.type !== "inbox");
+  const jumpItems = mainView ? listItems.filter((item) => item.type !== "bot") : threadListItems;
   useThreadJumpShortcuts(jumpItems, selectThread, props.onSelectPendingTask);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
@@ -864,29 +780,20 @@ export function HomeScreen(props: HomeScreenProps) {
     if (item.type === "list-shelf-spacer") {
       return <ThreadListShelfSpacer store={shelfAnchor.store} />;
     }
-    if (item.type === "inbox") {
-      const { entry } = item;
-      const shell = entry.kind === "bot" ? entry.shell : entry.thread;
-      const { environmentId } = mainViewThreadRef(entry);
-      return (
-        <HomeInboxRow
-          entry={entry}
-          environment={
+    if (item.type === "bot") {
+      const { environmentId } = item.entry;
+      const refresh = refreshBotByEnvironment.get(environmentId);
+      return refresh === undefined ? null : (
+        <MainViewBotRow
+          entry={item.entry}
+          environmentLabel={
             botEnvironmentLabels.size > 1 ? botEnvironmentLabels.get(environmentId) : undefined
           }
-          project={
-            shell && searchProjectTitleByKey.get(scopedProjectKey(environmentId, shell.projectId))
-          }
           now={item.now}
-          match={item.match}
-          view={item.view}
-          onOpen={() =>
-            entry.kind === "bot"
-              ? handleSelectBot(environmentId, entry.bot.id)
-              : onSelectThread(entry.thread)
-          }
-          onEditGroup={
-            shell && canEditThreadGroup(shell) ? () => editThreadGroup(shell) : undefined
+          refresh={refresh}
+          onSelectBot={handleSelectBot}
+          onEditThreadGroup={
+            item.entry.shell && canEditThreadGroup(item.entry.shell) ? editThreadGroup : undefined
           }
         />
       );
@@ -1150,7 +1057,7 @@ export function HomeScreen(props: HomeScreenProps) {
     </>
   );
 
-  if (!hasAnyThreads && !hasBots && activeFilter === null) {
+  if (!hasAnyThreads && !hasBots) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -1231,18 +1138,13 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
-      {inbox && !selectionMode ? (
-        <HomeInboxFilters inbox={inbox} selected={activeFilter} onSelect={setFilter} />
-      ) : null}
-      {unscopedHome && !activeFilter ? (
-        <HomeMorningCards
-          environmentIds={searchEnvironmentIds}
-          environmentLabels={botEnvironmentLabels}
-          onSelectBot={handleSelectBot}
-        />
-      ) : null}
-      {hasBots && unscopedHome && !activeFilter ? (
-        <View className="mb-2 px-4">
+      <HomeMorningCards
+        environmentIds={searchEnvironmentIds}
+        environmentLabels={botEnvironmentLabels}
+        onSelectBot={handleSelectBot}
+      />
+      {bots.length > 0 || homeBots.errors.length > 0 ? (
+        <View className="mb-4 px-4">
           <HomeBotControls
             bots={homeBots}
             environmentLabels={botEnvironmentLabels}
@@ -1253,69 +1155,46 @@ export function HomeScreen(props: HomeScreenProps) {
     </>
   );
 
-  const listEmpty = activeFilter ? (
-    <EmptyState
-      title={
-        activeFilter === "resolved"
-          ? gt`Resolved`
-          : activeFilter === "needs-you"
-            ? gt`Needs you`
-            : activeFilter === "updates"
-              ? gt`Updates`
-              : gt`Working`
-      }
-      detail={
-        activeFilter === "resolved"
-          ? gt`No items resolved in the last 24 hours.`
-          : activeFilter === "needs-you"
-            ? gt`Nothing needs your attention.`
-            : activeFilter === "updates"
-              ? gt`No unread updates.`
-              : gt`No work in progress.`
-      }
-      actionLabel={gt`Show all`}
-      onAction={() => setFilter(null)}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  ) : hasSearchQuery && threadSearch.isPending ? (
-    <EmptyState
-      title={gt`Searching thread messages…`}
-      detail={gt`Looking for "${{ query: props.searchQuery }}" in messages.`}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  ) : hasSearchQuery && threadSearch.failed ? (
-    <EmptyState
-      title={gt`Search failed`}
-      detail={gt`Couldn't search messages for "${{ query: props.searchQuery }}". Change the search to try again.`}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  ) : hasSearchQuery ? (
-    <EmptyState
-      title={gt`No results`}
-      detail={gt`No threads matching "${{ query: props.searchQuery }}".`}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  ) : scopedProjectGroup !== null ? (
-    <EmptyState
-      title={gt`No threads in ${{ name: scopedProjectGroup.title }}`}
-      detail={gt`Choose another project or create a new task.`}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  ) : selectedEnvironmentLabel ? (
-    <EmptyState
-      title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}
-      detail={gt`Choose another environment or create a new task.`}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  ) : (
-    <EmptyState
-      title={gt`No threads yet`}
-      detail={gt`Create a task to start a new coding session.`}
-      variant={Platform.OS === "android" ? "plain" : undefined}
-    />
-  );
+  const listEmpty =
+    hasSearchQuery && threadSearch.isPending ? (
+      <EmptyState
+        title={gt`Searching thread messages…`}
+        detail={gt`Looking for "${{ query: props.searchQuery }}" in messages.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : hasSearchQuery && threadSearch.failed ? (
+      <EmptyState
+        title={gt`Search failed`}
+        detail={gt`Couldn't search messages for "${{ query: props.searchQuery }}". Change the search to try again.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : hasSearchQuery ? (
+      <EmptyState
+        title={gt`No results`}
+        detail={gt`No threads matching "${{ query: props.searchQuery }}".`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : scopedProjectGroup !== null ? (
+      <EmptyState
+        title={gt`No threads in ${{ name: scopedProjectGroup.title }}`}
+        detail={gt`Choose another project or create a new task.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : selectedEnvironmentLabel ? (
+      <EmptyState
+        title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}
+        detail={gt`Choose another environment or create a new task.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : (
+      <EmptyState
+        title={gt`No threads yet`}
+        detail={gt`Create a task to start a new coding session.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    );
 
-  if (Platform.OS === "android" && listItems.length === 0 && !hasBots && !activeFilter) {
+  if (Platform.OS === "android" && listItems.length === 0 && !hasBots) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
@@ -1369,9 +1248,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  !activeFilter &&
-                  settledShelfExpanded &&
-                  threadListLayout.hiddenSettledCount > 0 ? (
+                  settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
                     <ThreadListShowMoreRow
                       pane={sidebarSurface ? "sidebar" : "screen"}
                       hiddenCount={threadListLayout.hiddenSettledCount}

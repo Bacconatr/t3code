@@ -58,7 +58,7 @@ export function ThreadHeader(props: {
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
-  const { panes, fileInspector } = useWorkspacePaneState();
+  const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
@@ -123,7 +123,7 @@ export function ThreadHeader(props: {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
       icon: "folder",
-      ...(!props.draft && fileInspector.supported ? { selected: filesVisible } : {}),
+      selected: filesVisible,
       disabled: !props.gitControls.canOpenFiles,
       separateBackground: false,
       onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,

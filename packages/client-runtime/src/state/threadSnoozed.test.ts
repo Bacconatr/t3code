@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Tests exercise local calendar snooze boundaries.
 import * as DateTime from "effect/DateTime";
-import { OpenItemId, RunId, RuntimeRequestId } from "@t3tools/contracts";
+import { RunId, RuntimeRequestId } from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
 import { TurnId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -84,24 +84,6 @@ describe("effectiveSnoozed", () => {
     expect(effectiveSnoozed(newQuestion, { now: NOW })).toBe(false);
     expect(threadWokeAt(newQuestion, { now: NOW })).toBe(newQuestion.pendingUserInputAt);
     expect(effectiveSnoozed({ ...shell, pendingUserInputAt: "invalid" }, { now: NOW })).toBe(false);
-  });
-
-  it("respects a snoozed open item until a new decision is needed", () => {
-    const question = {
-      id: OpenItemId.make("choice"),
-      threadId: ThreadId.make("thread"),
-      title: "Ready to ship?",
-      status: "open" as const,
-      createdAt: SNOOZED_AT,
-      updatedAt: SNOOZED_AT,
-      resolvedAt: null,
-    };
-    const snoozed = { ...makeShell({ snoozedUntil: FUTURE_WAKE }), openItems: [question] };
-    expect(effectiveSnoozed(snoozed, { now: NOW })).toBe(true);
-    const updatedAt = "2026-04-10T10:00:00.000Z";
-    const reopened = { ...snoozed, openItems: [{ ...question, updatedAt }] };
-    expect(effectiveSnoozed(reopened, { now: NOW })).toBe(false);
-    expect(threadWokeAt(reopened, { now: FUTURE_WAKE })).toBe(updatedAt);
   });
 
   it.each([false])(

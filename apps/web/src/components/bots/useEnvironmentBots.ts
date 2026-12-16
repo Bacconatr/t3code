@@ -1,16 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { minuteTick } from "@t3tools/client-runtime/clock";
-import {
-  botNeedsYou,
-  mainViewEntries,
-  mainViewInbox,
-} from "@t3tools/client-runtime/state/bot-conversation";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { botNeedsYou } from "@t3tools/client-runtime/state/bot-conversation";
+import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentSummaries } from "../../state/presentation";
 import { formatEnvironmentQueryError } from "../../state/query";
@@ -46,58 +40,28 @@ const environmentBotsAtom = Atom.make((get) => {
   };
 }).pipe(Atom.keepAlive);
 
-const visibleBotsAtom = Atom.make((get) => {
-  const { bots } = get(environmentBotsAtom);
-  const hidden = get(environmentThreadShells.hiddenThreadKeysAtom);
-  return hidden.size === 0
-    ? bots
-    : bots.filter(
-        ({ environmentId, bot }) =>
-          !hidden.has(threadKey({ environmentId, threadId: bot.homeThreadId })),
-      );
+const botsNeedsYouCountAtom = Atom.make((get) => {
+  let count = 0;
+  for (const { environmentId, data } of get(environmentBotsAtom).queries) {
+    if (!data?.bots.length) continue;
+    const shells = get(environmentThreadShells.environmentThreadIndexAtom(environmentId));
+    for (const bot of data.bots) {
+      const source = shells.get(bot.homeThreadId);
+      if (botNeedsYou(source ? presentThreadShell(environmentId, source) : null)) count += 1;
+    }
+  }
+  return count;
 });
-
-const mainViewEntriesAtom = Atom.make((get) =>
-  mainViewEntries({
-    bots: get(visibleBotsAtom),
-    threads: get(environmentThreadShells.quietThreadShellsAtom),
-  }),
-);
-
-const requestEntriesAtom = Atom.make((get) =>
-  mainViewEntries({
-    bots: get(visibleBotsAtom),
-    threads: get(environmentThreadShells.quietThreadShellsAtom).filter(botNeedsYou),
-  }),
-);
-
-const inboxAtom = Atom.make((get) => {
-  get.addFinalizer(minuteTick.subscribe(() => get.refreshSelf()));
-  const entries = get(mainViewEntriesAtom);
-  return {
-    entries,
-    ...mainViewInbox(
-      entries,
-      get(environmentThreadShells.quietThreadShellsAtom),
-      `${minuteTick.getSnapshot()}:00.000Z`,
-    ),
-  };
-});
-
-export function useBotsInbox() {
-  return useAtomValue(inboxAtom);
-}
 
 export function useBotsNeedsYouCount() {
-  const now = `${useNowMinute()}:00.000Z`;
-  return mainViewInbox(useAtomValue(requestEntriesAtom), [], now)["needs-you"].length;
+  return useAtomValue(botsNeedsYouCountAtom);
 }
 
 export function useEnvironmentBots() {
   const state = useAtomValue(environmentBotsAtom);
   const resolve = useMessages();
   return {
-    bots: useAtomValue(visibleBotsAtom),
+    ...state,
     queries: state.queries.map((query) => ({
       ...query,
       error: query.error === null ? null : formatEnvironmentQueryError(query.error, resolve),

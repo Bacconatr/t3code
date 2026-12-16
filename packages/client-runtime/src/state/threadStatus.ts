@@ -1,5 +1,4 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
-import { hasOpenItems } from "./openItems.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -28,7 +27,6 @@ export type ThreadListStatusInput = Pick<
   | "connectionPhase"
   | "remoteWorking"
 > & {
-  readonly openItems?: EnvironmentThreadShell["openItems"] | undefined;
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
 };
@@ -74,7 +72,6 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
   }
-  if (hasOpenItems(thread.openItems)) return "input";
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
     return waitsOnlyOnUserAction(thread) ? "action" : "input";
   }

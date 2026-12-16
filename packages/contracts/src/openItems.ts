@@ -59,10 +59,6 @@ export const OpenItem = Schema.Struct({
 });
 export type OpenItem = typeof OpenItem.Type;
 
-export function isRecentlyResolvedOpenItem(item: OpenItem, nowMs: number): boolean {
-  return item.resolvedAt !== null && nowMs - Date.parse(item.resolvedAt) < 24 * 60 * 60 * 1000;
-}
-
 export const OpenItemPatch = Schema.Struct({
   title: Schema.optional(OpenItemTitle),
   detail: Schema.optional(Schema.NullOr(OpenItemDetail)),

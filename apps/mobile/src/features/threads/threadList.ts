@@ -1,7 +1,6 @@
 import {
   adjacentGroupMembers,
   groupRowsEqual,
-  placePinnedGroups,
   type ThreadGroupRow,
 } from "@t3tools/client-runtime/state/thread-groups";
 import { type M, mSource, msg, plural, part as gtPart } from "gt-react-native";
@@ -716,6 +715,7 @@ function partitionMainViewThreads(input: {
   for (const thread of visibleThreads) {
     const needsYou = threadHasMainViewRequest(thread);
     const isSnoozed =
+      !needsYou &&
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
       effectiveSnoozed(thread, { now: input.now });
     const isSettled = !needsYou && thread.settledOverride === "settled";
@@ -737,7 +737,6 @@ function partitionMainViewThreads(input: {
       activeThreads.push(thread);
     }
   }
-  placePinnedGroups(pinnedThreads, activeThreads);
   return {
     visibleThreads,
     pinnedThreads,

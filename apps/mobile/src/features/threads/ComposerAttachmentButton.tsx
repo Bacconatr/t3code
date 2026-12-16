@@ -1,7 +1,7 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import { msg, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Pressable } from "react-native";
 
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -28,13 +28,12 @@ export function ComposerAttachmentButton(props: {
   const { scale } = useAndroidControlSizing();
   const { camera, captureMedia } = useComposerCamera();
   const label = props.children ? gt`Add image` : gt`Add attachment`;
-  const Trigger = Platform.OS === "android" && !props.disabled ? View : Pressable;
   const button = props.children ?? (
-    <Trigger
+    <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled: props.disabled }}
-      className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50 android:size-[48px]"
+      className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
       disabled={props.disabled}
     >
       <SymbolView
@@ -44,7 +43,7 @@ export function ComposerAttachmentButton(props: {
         tintColorClassName="accent-icon"
         type="monochrome"
       />
-    </Trigger>
+    </Pressable>
   );
 
   const actions =

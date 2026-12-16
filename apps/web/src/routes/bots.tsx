@@ -4,8 +4,8 @@ import { parseBotsSearch } from "../components/bots/botNavigation";
 import { BotsPage } from "../components/bots/BotsPage";
 
 function BotsRoute() {
-  const { bot, env, view } = Route.useSearch();
-  return <BotsPage botId={bot} environmentId={env} view={view} />;
+  const { bot, env } = Route.useSearch();
+  return <BotsPage botId={bot} environmentId={env} />;
 }
 
 export const Route = createFileRoute("/bots")({

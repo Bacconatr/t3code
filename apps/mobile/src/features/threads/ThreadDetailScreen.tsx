@@ -16,10 +16,8 @@ import {
 } from "@t3tools/client-runtime/state/open-items";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
-import {
-  createThreadVisitShellAtom,
-  createThreadVisitTracker,
-} from "@t3tools/client-runtime/state/thread-visits";
+import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import {
   useChildThreadInputs,
   useEnvironmentServerConfig,
@@ -32,7 +30,6 @@ import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerL
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
-import { serverEnvironment } from "../../state/server";
 import {
   effectiveSnoozed,
   threadWokeAt,
@@ -373,16 +370,12 @@ const ComposerPanels = Platform.OS === "android" ? Animated.ScrollView : Animate
 
 // A child, so focus and app state changes do not re-render the thread body.
 // The native stack keeps covered screens mounted, so gate on focus too.
-function ThreadViewEffects(props: {
-  readonly threadRef: ScopedThreadRef | null;
-  readonly visitRef: ScopedThreadRef | null;
-}) {
+function ThreadViewEffects(props: { readonly threadRef: ScopedThreadRef | null }) {
   const screenIsFocused = useIsFocused();
   const appIsActive = useAppActive();
   const threadRef = screenIsFocused && appIsActive ? props.threadRef : null;
   const config = useEnvironmentServerConfig(threadRef?.environmentId ?? null);
   const theme = useHtmlRenderTheme();
-  useAtomMount(threadVisitTracker(screenIsFocused && appIsActive ? props.visitRef : null));
   useAtomMount(threadStreamHaptics(threadRef));
   useAtomMount(
     previewEnvironment.htmlPreviewTheme(
@@ -414,11 +407,30 @@ const USER_INPUT_TOGGLE_TIMING = {
   easing: Easing.out(Easing.cubic),
 };
 
+// A scheduled wake can happen without a newer server update, so the tracker
+// is told when one takes effect. The shell's updatedAt ticks while a run
+// streams; the tracker follows it outside React.
+const wakeAwareVisitShell = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    const shell = get(environmentThreadShells.threadShellAtom(ref));
+    if (shell === null) return null;
+    const nowMs = Date.now();
+    const wokeAt = threadWokeAt(shell, { now: new Date(nowMs).toISOString() });
+    const wakeAtMs = shell.snoozedUntil == null ? NaN : Date.parse(shell.snoozedUntil);
+    if (wokeAt === null && wakeAtMs > nowMs) {
+      const timer = setTimeout(
+        () => get.refreshSelf(),
+        Math.min(wakeAtMs - nowMs + 50, 2_147_483_647),
+      );
+      get.addFinalizer(() => clearTimeout(timer));
+    }
+    return { ...shell, wokeAt };
+  }).pipe(Atom.withLabel(`mobile-thread-visit-shell:${key}`));
+});
+
 const threadVisitTracker = createThreadVisitTracker({
-  threadShellAtom: createThreadVisitShellAtom(
-    environmentThreadShells.threadShellAtom,
-    serverEnvironment.bots.lastReplyAtAtom,
-  ),
+  threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
   sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
   visit: threadEnvironment.visit,
 });
@@ -1312,6 +1324,14 @@ function ThreadDetailBody(
     }
   };
   const showContent = props.showContent ?? true;
+  // Showing the thread counts as viewing it, before its live shell arrives too.
+  useAtomMount(
+    threadVisitTracker(
+      showContent && !props.draftMode
+        ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
+        : null,
+    ),
+  );
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
   const contentMaxWidth =
@@ -1601,14 +1621,7 @@ function ThreadDetailBody(
 
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
-      <ThreadViewEffects
-        threadRef={props.selectedThreadDetailRef}
-        visitRef={
-          showContent && !props.draftMode
-            ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
-            : null
-        }
-      />
+      <ThreadViewEffects threadRef={props.selectedThreadDetailRef} />
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {props.draftMode ? (
         props.draftMode.content(

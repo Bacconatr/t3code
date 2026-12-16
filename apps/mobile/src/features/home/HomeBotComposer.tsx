@@ -1,15 +1,14 @@
-import { useAtom } from "@effect/atom-react";
 import {
   BOT_ROUTE_DEBOUNCE_MS,
-  EMPTY_BOT_MESSAGE,
-  botMessageDraft,
-  botMessageRecipient,
+  botRouteEnvironment,
   botRouteKey,
-  botRouteRequest,
+  botRoutePickerLabel,
+  botRouteText,
+  findRoutedBot,
+  heldBotRouteSuggestion,
 } from "@t3tools/client-runtime/state/bot-conversation";
 import { AuthOrchestrationOperateScope, CommandId, MessageId } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Alert, Pressable, TextInput, View } from "react-native";
 
@@ -18,55 +17,53 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { makeQueuedMessageMetadata } from "../../lib/commandMetadata";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { useDebouncedValue } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironmentScope } from "../../state/session";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import type { useHomeBots } from "./useHomeBots";
+
+type BotChoice = { readonly environmentId: EnvironmentId; readonly botId: string };
 
 export function HomeBotComposer(props: {
   readonly bots: ReturnType<typeof useHomeBots>["bots"];
   readonly environmentLabels: ReadonlyMap<string, string>;
   readonly onSent: (environmentId: EnvironmentId, botId: string) => void;
 }) {
-  const gt = useGT();
-  const { bots } = props;
-  const draftAtom = botMessageDraft(bots);
-  const [draft, setDraft] = useAtom(draftAtom);
-  const { text, picked, sending } = draft;
-  const [focused, setFocused] = useState(false);
-  const expanded = focused || text.length > 0 || picked !== null;
-  const writable = useEnvironmentsWithScope(bots, AuthOrchestrationOperateScope);
-  const request = botRouteRequest(
-    bots,
-    picked,
-    text,
-    useDebouncedValue(text, BOT_ROUTE_DEBOUNCE_MS),
-  );
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<BotChoice | null>(null);
+  const [heldBotId, setHeldBotId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const routeEnvironmentId = botRouteEnvironment(props.bots);
+  const routeText = botRouteText(useDebouncedValue(text, BOT_ROUTE_DEBOUNCE_MS));
   const route = useEnvironmentQuery(
-    request && writable.has(request.environmentId) ? serverEnvironment.bots.route(request) : null,
+    routeEnvironmentId === null || routeText === null || picked !== null
+      ? null
+      : serverEnvironment.bots.route({
+          environmentId: routeEnvironmentId,
+          input: { text: routeText },
+        }),
   );
-  const chosen = botMessageRecipient(
-    bots,
-    picked,
-    request,
-    route.isSuccess && !route.isPending ? route.data : null,
+  const suggestedBotId = heldBotRouteSuggestion({ routeText, routed: route.data, heldBotId });
+  if (suggestedBotId !== heldBotId) setHeldBotId(suggestedBotId);
+  const suggested =
+    routeEnvironmentId === null || suggestedBotId === null
+      ? null
+      : { environmentId: routeEnvironmentId, botId: suggestedBotId };
+
+  const chosen = findRoutedBot(props.bots, picked ?? suggested);
+  const canOperate = useEnvironmentScope(
+    chosen?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
   );
-  const multiple = new Set(bots.map((entry) => entry.environmentId)).size > 1;
-  const label =
-    chosen && multiple
-      ? `${chosen.bot.name} · ${props.environmentLabels.get(chosen.environmentId) ?? chosen.environmentId}`
-      : chosen?.bot.name;
   const message = text.trim();
-  const canSend =
-    chosen !== null && writable.has(chosen.environmentId) && message.length > 0 && !sending;
+  const canSend = chosen !== null && canOperate && message.length > 0 && !sending;
 
   const send = async () => {
-    if (!chosen || !canSend || appAtomRegistry.get(draftAtom) !== draft) return;
+    if (chosen === null || !canSend) return;
     const metadata = makeQueuedMessageMetadata();
-    setDraft({ ...draft, sending: true });
+    setSending(true);
     try {
       await enqueueThreadOutboxMessage({
         environmentId: chosen.environmentId,
@@ -78,83 +75,56 @@ export function HomeBotComposer(props: {
         createdAt: metadata.createdAt,
       });
     } catch (error) {
-      setDraft(draft);
       Alert.alert(
-        gt`Could not send`,
-        error instanceof Error ? error.message : gt`Failed to save the message.`,
+        "Could not send",
+        error instanceof Error ? error.message : "Failed to save the message.",
       );
       return;
+    } finally {
+      setSending(false);
     }
-    setDraft(EMPTY_BOT_MESSAGE);
+    setText("");
+    setPicked(null);
+    setHeldBotId(null);
     props.onSent(chosen.environmentId, chosen.bot.id);
   };
 
   return (
-    <View
-      className={
-        expanded
-          ? "gap-1 rounded-2xl border border-border-subtle px-3 py-2"
-          : "flex-row items-center gap-1 rounded-2xl border border-border-subtle py-1 pl-3 pr-1"
-      }
-    >
+    <View className="mb-3 gap-2 rounded-2xl border border-border-subtle px-3 py-2">
       <TextInput
-        accessibilityLabel={gt`Message a bot`}
-        editable={!sending}
+        accessibilityLabel="Message a bot"
         value={text}
-        onChangeText={(text) => setDraft({ ...draft, text })}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onChangeText={setText}
         multiline
-        textAlignVertical={expanded ? "top" : "center"}
+        textAlignVertical="top"
         maxLength={8_000}
-        placeholder={expanded ? gt`What do you need?` : gt`Message a bot`}
+        placeholder="Tell a bot…"
         placeholderTextColorClassName="accent-foreground-muted"
-        className={
-          expanded
-            ? "max-h-32 min-h-[48px] font-sans text-base text-foreground"
-            : "min-h-[48px] min-w-0 flex-1 font-sans text-base text-foreground"
-        }
+        className="max-h-32 min-h-11 font-sans text-base text-foreground"
       />
       <View className="flex-row items-center justify-between gap-2">
         <Menu
-          title={gt`Send to`}
-          actions={[
-            ...(!multiple && bots.length > 1
-              ? [
-                  {
-                    id: "auto",
-                    title: gt`Automatic`,
-                    state: picked === null ? ("on" as const) : ("off" as const),
-                  },
-                ]
-              : []),
-            ...bots.map((entry) => ({
-              id: botRouteKey(entry),
-              title: entry.bot.name,
-              subtitle: multiple ? props.environmentLabels.get(entry.environmentId) : undefined,
-              state: picked === botRouteKey(entry) ? ("on" as const) : ("off" as const),
-              attributes: {
-                disabled: Boolean(
-                  entry.bot.homeThreadMissing ||
-                  entry.bot.homeThreadArchived ||
-                  !writable.has(entry.environmentId),
-                ),
-              },
-            })),
-          ]}
+          title="Send to"
+          actions={props.bots.map((entry) => ({
+            id: botRouteKey(entry),
+            title: entry.bot.name,
+            subtitle:
+              props.environmentLabels.size > 1
+                ? props.environmentLabels.get(entry.environmentId)
+                : undefined,
+            state: chosen === entry ? ("on" as const) : ("off" as const),
+          }))}
           onPressAction={({ nativeEvent }) => {
-            if (!sending)
-              setDraft({
-                ...draft,
-                picked: nativeEvent.event === "auto" ? null : nativeEvent.event,
-              });
+            const entry = props.bots.find(
+              (candidate) => botRouteKey(candidate) === nativeEvent.event,
+            );
+            if (entry) setPicked({ environmentId: entry.environmentId, botId: entry.bot.id });
           }}
         >
           <Pressable
             accessibilityRole="button"
-            disabled={sending}
-            accessibilityLabel={label ? gt`Send to ${{ name: label }}, change bot` : gt`Pick a bot`}
-            className="min-h-[48px] min-w-0 shrink flex-row items-center gap-1 rounded-full bg-subtle px-3 py-2 active:opacity-70"
+            accessibilityLabel={chosen ? `Send to ${chosen.bot.name}, change bot` : "Pick a bot"}
+            className="min-w-0 shrink flex-row items-center gap-1 rounded-full bg-subtle px-3 py-2 active:opacity-70"
           >
             <Text
               numberOfLines={1}
@@ -164,7 +134,7 @@ export function HomeBotComposer(props: {
                   : "min-w-0 shrink text-sm text-foreground-muted"
               }
             >
-              {label ?? (route.isPending ? gt`Finding a bot…` : gt`Pick a bot`)}
+              {botRoutePickerLabel(chosen?.bot.name ?? null, route.isPending)}
             </Text>
             <SymbolView
               name="chevron.down"
@@ -174,15 +144,13 @@ export function HomeBotComposer(props: {
             />
           </Pressable>
         </Menu>
-        {expanded ? (
-          <ControlPill
-            icon="arrow.up"
-            accessibilityLabel={label ? gt`Send to ${{ name: label }}` : gt`Send`}
-            variant="primary"
-            disabled={!canSend}
-            onPress={() => void send()}
-          />
-        ) : null}
+        <ControlPill
+          icon="arrow.up"
+          accessibilityLabel={chosen ? `Send to ${chosen.bot.name}` : "Send"}
+          variant="primary"
+          disabled={!canSend}
+          onPress={() => void send()}
+        />
       </View>
     </View>
   );

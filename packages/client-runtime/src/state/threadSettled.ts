@@ -75,7 +75,6 @@ export function hasQueuedTurnStart(
 
 export interface ThreadSnoozeShell extends QueuedThreadShell {
   readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
-  readonly openItems?: EnvironmentThreadShell["openItems"];
   readonly snoozedUntil?: string | null;
   readonly snoozedAt?: string | null;
   readonly hasPendingApprovals: boolean;
@@ -87,18 +86,10 @@ export interface ThreadSnoozeShell extends QueuedThreadShell {
 
 function pendingQuestionAt(shell: ThreadSnoozeShell): string | null {
   const request = shell.source?.pendingRuntimeRequest;
-  let latest =
+  return (
     shell.pendingUserInputAt ??
-    (request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null);
-  for (const item of shell.openItems ?? []) {
-    if (
-      item.status === "open" &&
-      (latest === null || Date.parse(item.updatedAt) > Date.parse(latest))
-    ) {
-      latest = item.updatedAt;
-    }
-  }
-  return latest;
+    (request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null)
+  );
 }
 
 /**
@@ -113,7 +104,7 @@ function threadRaisedHandWhileSnoozed(shell: ThreadSnoozeShell): boolean {
   // Snoozing an existing question means "ask me later". Only a new question
   // wakes it early; missing or invalid timestamps keep the request visible.
   if (
-    (shell.hasPendingUserInput || questionAt !== null) &&
+    (shell.hasPendingUserInput || request?.kind === "user_input") &&
     (shell.snoozedAt == null ||
       questionAt == null ||
       !(Date.parse(questionAt) <= Date.parse(shell.snoozedAt)))

@@ -1,4 +1,3 @@
-import { threadHasMainViewRequest } from "@t3tools/client-runtime/state/bot-conversation";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -10,7 +9,6 @@ import {
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
-  isShownUnderParent,
 } from "@t3tools/client-runtime/state/threads";
 import { createSteadyShellAtoms } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -134,25 +132,6 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
 export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
 /** Search lists read the live rows, so a match that arrives while searching shows. */
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
-function homeThreadShells(source: typeof steadyNavigationShells, search: boolean) {
-  return Atom.make((get) => {
-    const underParent = get(source.delegatedUnderParentAtom);
-    const threads = get(search ? source.visibleThreadShellsAtom : source.quietThreadShellsAtom);
-    return threads.filter(
-      (thread) =>
-        thread.archivedAt === null &&
-        (!isShownUnderParent(
-          { environmentId: thread.environmentId, threadId: thread.id },
-          thread.lineage,
-          underParent,
-        ) ||
-          thread.openItems.length > 0 ||
-          threadHasMainViewRequest(thread)),
-    );
-  });
-}
-export const homeThreadShellsAtom = homeThreadShells(steadyNavigationShells, false);
-export const homeSearchThreadShellsAtom = homeThreadShells(environmentThreadShells, true);
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

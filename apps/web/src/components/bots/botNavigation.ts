@@ -1,22 +1,9 @@
-import type { MainViewFilter } from "@t3tools/client-runtime/state/bot-conversation";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 
-export type InboxView = MainViewFilter;
-
-export function parseBotsSearch(raw: Record<string, unknown>): {
-  env?: string;
-  bot?: string;
-  view?: InboxView;
-} {
+export function parseBotsSearch(raw: Record<string, unknown>): { env?: string; bot?: string } {
   return {
     ...(typeof raw.env === "string" && raw.env.trim() ? { env: raw.env } : {}),
     ...(typeof raw.bot === "string" && raw.bot.trim() ? { bot: raw.bot } : {}),
-    ...(raw.view === "needs-you" ||
-    raw.view === "updates" ||
-    raw.view === "working" ||
-    raw.view === "resolved"
-      ? { view: raw.view }
-      : {}),
   };
 }
 

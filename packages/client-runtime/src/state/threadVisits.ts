@@ -2,9 +2,6 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { botVisitWatermark } from "./botConversation.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
-import { threadWokeAt } from "./threadSettled.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { type AtomCommand, runAtomCommand } from "./runtime.ts";
 import { claimThreadOpen, releaseThreadOpen } from "./threadSearch.ts";
@@ -33,32 +30,6 @@ interface VisitedShell {
    * when later than `updatedAt`) so leaving clears Woke cleanly.
    */
   readonly wokeAt?: string | null | undefined;
-  readonly lastReplyAt?: string | undefined;
-}
-
-export function createThreadVisitShellAtom(
-  threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>,
-  lastReplyAtAtom: (ref: ScopedThreadRef) => Atom.Atom<string | undefined>,
-) {
-  const family = Atom.family((key: string) => {
-    const ref = parseThreadKey(key);
-    return Atom.make((get) => {
-      const shell = get(threadShellAtom(ref));
-      if (shell === null) return null;
-      const nowMs = Date.now();
-      const wokeAt = threadWokeAt(shell, { now: new Date(nowMs).toISOString() });
-      const wakeAtMs = shell.snoozedUntil == null ? NaN : Date.parse(shell.snoozedUntil);
-      if (wokeAt === null && wakeAtMs > nowMs) {
-        const timer = setTimeout(
-          () => get.refreshSelf(),
-          Math.min(wakeAtMs - nowMs + 50, 2_147_483_647),
-        );
-        get.addFinalizer(() => clearTimeout(timer));
-      }
-      return { ...shell, wokeAt, lastReplyAt: get(lastReplyAtAtom(ref)) };
-    }).pipe(Atom.withLabel(`thread-visit-shell:${key}`));
-  });
-  return (ref: ScopedThreadRef) => family(threadKey(ref));
 }
 
 export interface ThreadVisitTrackerOptions {
@@ -222,12 +193,11 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
         if (shell === null) return;
         if (options.viewingAtom && !registry.get(options.viewingAtom)) return;
 
-        const updatedAt = botVisitWatermark(shell.updatedAt, shell.lastReplyAt) ?? shell.updatedAt;
-        const shellUpdatedAtMs = Date.parse(updatedAt);
+        const shellUpdatedAtMs = Date.parse(shell.updatedAt);
         if (Number.isNaN(shellUpdatedAtMs)) return;
         const wokeAtMs = shell.wokeAt ? Date.parse(shell.wokeAt) : NaN;
         const wakeIsLatest = wokeAtMs > shellUpdatedAtMs;
-        const visitedAt = wakeIsLatest && shell.wokeAt ? shell.wokeAt : updatedAt;
+        const visitedAt = wakeIsLatest && shell.wokeAt ? shell.wokeAt : shell.updatedAt;
         const updatedAtMs = wakeIsLatest ? wokeAtMs : shellUpdatedAtMs;
         if (shell.lastVisitedAt === undefined) {
           options.markLocalVisit?.(ref, visitedAt);
@@ -312,19 +282,16 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           (Number.isNaN(lastVisitedAtMs) || completedAtMs > lastVisitedAtMs);
         // A sent or accepted wake visit covers the wake before its echo lands,
         // so streaming in that window stays throttled.
-        const seenAtMs = Math.max(
+        const wakeSeenAtMs = Math.max(
           Number.isNaN(lastVisitedAtMs) ? -Infinity : lastVisitedAtMs,
           lastAcceptedUpdatedAt === null ? -Infinity : Date.parse(lastAcceptedUpdatedAt),
           lastDispatchedUpdatedAt === null ? -Infinity : Date.parse(lastDispatchedUpdatedAt),
         );
-        const hasUnseenWake = !Number.isNaN(wokeAtMs) && wokeAtMs > seenAtMs;
-        const hasUnseenReply =
-          shell.lastReplyAt !== undefined && Date.parse(shell.lastReplyAt) > seenAtMs;
+        const hasUnseenWake = !Number.isNaN(wokeAtMs) && wokeAtMs > wakeSeenAtMs;
         if (
           retryPending ||
           hasUnseenCompletion ||
           hasUnseenWake ||
-          hasUnseenReply ||
           elapsed >= VISIT_DISPATCH_THROTTLE_MS
         ) {
           dispatch(shell, visitedAt, false);

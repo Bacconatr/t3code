@@ -1,4 +1,3 @@
-import { T } from "gt-react";
 import { Button } from "../ui/button";
 
 export function BotsState({
@@ -7,7 +6,7 @@ export function BotsState({
   retry,
 }: {
   readonly title: string;
-  readonly description?: string | undefined;
+  readonly description?: string;
   readonly retry?: () => void;
 }) {
   return (
@@ -19,7 +18,7 @@ export function BotsState({
       {description ? <p className="max-w-sm break-words">{description}</p> : null}
       {retry ? (
         <Button size="sm" variant="outline" onClick={retry}>
-          <T>Retry</T>
+          Retry
         </Button>
       ) : null}
     </div>

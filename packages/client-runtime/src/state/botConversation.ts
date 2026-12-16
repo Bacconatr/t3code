@@ -5,8 +5,6 @@ import {
   type BotDetail,
   BotFindingDecision,
   isListedThreadLineage,
-  isRecentlyResolvedOpenItem,
-  type OpenItem,
   type BotMorning,
   type BotSummary,
   type BotWorker,
@@ -23,24 +21,18 @@ import {
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isNotifyOwnerToolName } from "@t3tools/shared/notifyOwnerTool";
 import { isQuietBotReply } from "@t3tools/shared/botQuietReply";
+import { resolveThreadActivityTimestamp, sortPinnedThreadsByOrderKey } from "./threadSort.ts";
+import { countOpenItems } from "./openItems.ts";
 import { slackTextFromCommand } from "@t3tools/shared/slackTextFromCommand";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Hash from "effect/Hash";
-import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { msg, mSource, n, part, plural, type M } from "gt-i18n";
 
-import { formatContextWindowTokens } from "../contextWindowTokens.ts";
-import { threadKey } from "./entities.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
-import { countOpenItems, groupOpenItems, hasOpenItems } from "./openItems.ts";
-import { resolveThreadActivityTimestamp, sortPinnedThreadsByOrderKey } from "./threadSort.ts";
-import { isThreadWorking } from "./threadInbox.ts";
+
 import { derivePendingThreadRequests } from "./threadRequests.ts";
 import type { ThreadHistoryMeta } from "./threadHistoryMerge.ts";
-import { effectiveSnoozed, hasUnseenRunFailure } from "./threadSettled.ts";
-import { hasUnseenCompletion } from "./threadStatus.ts";
 
 export function pinnedBotMenuThreads<
   T extends Pick<
@@ -70,92 +62,30 @@ export function threadsWithoutBotHomes<
 ) {
   if (bots.length === 0) return threads;
   const homes = new Set(
-    bots.map(({ environmentId, bot }) => threadKey({ environmentId, threadId: bot.homeThreadId })),
+    bots.map(({ environmentId, bot }) => `${environmentId}:${bot.homeThreadId}`),
   );
-  return threads.filter(
-    (thread) => !homes.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id })),
-  );
+  return threads.filter((thread) => !homes.has(`${thread.environmentId}:${thread.id}`));
 }
 
 type MainViewBot = { readonly environmentId: EnvironmentId; readonly bot: BotSummary };
 
-type MainViewActivity = {
+export type MainViewBotEntry = MainViewBot & {
+  readonly kind: "bot";
+  readonly shell: EnvironmentThreadShell | undefined;
   readonly attention: "needs-you" | "failed" | "unread" | null;
   readonly activityAt: string | null;
-  readonly working: boolean;
 };
 
-export type MainViewBotEntry = MainViewBot &
-  MainViewActivity & {
-    readonly kind: "bot";
-    readonly shell: EnvironmentThreadShell | undefined;
-  };
-
-export type MainViewEntry =
+type MainViewEntry =
   | MainViewBotEntry
-  | (MainViewActivity & { readonly kind: "thread"; readonly thread: EnvironmentThreadShell });
-
-export type MainViewFilter = "needs-you" | "updates" | "working" | "resolved";
-
-type InboxEntry = MainViewEntry & { readonly items: readonly OpenItem[] };
-
-export function mainViewInbox(
-  entries: readonly MainViewEntry[],
-  threads: readonly EnvironmentThreadShell[],
-  now: string,
-) {
-  const sections: Record<MainViewFilter, InboxEntry[]> = {
-    "needs-you": [],
-    updates: [],
-    working: [],
-    resolved: [],
-  };
-  const bots = new Map<string, MainViewBotEntry>();
-  const activity: MainViewEntry[] = [];
-  const parked: MainViewEntry[] = [];
-  for (const entry of entries) {
-    if (entry.kind === "bot") bots.set(threadKey(mainViewThreadRef(entry)), entry);
-    const shell = entry.kind === "bot" ? entry.shell : entry.thread;
-    if (shell && effectiveSnoozed(shell, { now })) {
-      if (entry.kind === "bot" || shell.pinnedAt != null) {
-        parked.push({ ...entry, attention: null, working: false, activityAt: null });
-      }
-      continue;
-    }
-    activity.push(entry);
-    if (entry.attention === "needs-you") {
-      sections["needs-you"].push({ ...entry, items: groupOpenItems(shell?.openItems ?? []).open });
-    } else if (entry.attention) {
-      sections.updates.push({ ...entry, items: [] });
-    }
-    if (entry.working) sections.working.push({ ...entry, items: [] });
-  }
-  const nowMs = Date.parse(now);
-  for (const thread of threads) {
-    if (thread.archivedAt || !thread.openItems?.length) continue;
-    const items = groupOpenItems(thread.openItems).resolved.filter((item) =>
-      isRecentlyResolvedOpenItem(item, nowMs),
-    );
-    const activityAt = items[0]?.resolvedAt;
-    if (!activityAt) continue;
-    const bot = bots.get(threadKey({ environmentId: thread.environmentId, threadId: thread.id }));
-    sections.resolved.push({
-      ...(bot ?? { kind: "thread" as const, thread }),
-      attention: null,
-      working: false,
-      activityAt,
-      items,
-    });
-  }
-  sections.resolved.sort((left, right) =>
-    (right.activityAt ?? "").localeCompare(left.activityAt ?? ""),
-  );
-  return { ...sections, activity: activity.concat(parked) };
-}
+  | {
+      readonly kind: "thread";
+      readonly thread: EnvironmentThreadShell;
+      readonly attention: "needs-you" | null;
+      readonly activityAt: string | null;
+    };
 
 export function threadHasMainViewRequest(thread: EnvironmentThreadShell): boolean {
-  if (hasOpenItems(thread.openItems) || (thread.pendingGuestMessageCount ?? 0) > 0) return true;
-  if (thread.pendingBackgroundTasks?.some((task) => task.needsUserAction)) return true;
   const kind = thread.source.pendingRuntimeRequest?.kind;
   return (
     kind !== undefined &&
@@ -165,83 +95,31 @@ export function threadHasMainViewRequest(thread: EnvironmentThreadShell): boolea
   );
 }
 
-export function isMainViewThreadCandidate(
-  thread: EnvironmentThreadShell,
-  hasRequest = threadHasMainViewRequest(thread),
-): boolean {
-  if (thread.archivedAt != null) return false;
-  if (hasRequest) return true;
-  if (!isListedThreadLineage(thread.lineage)) return false;
-  const { creationSource } = thread.source;
+export function isMainViewThreadCandidate(thread: EnvironmentThreadShell): boolean {
+  const creationSource = thread.source.creationSource;
   return (
-    thread.pinnedAt != null ||
-    (thread.lineage.parentThreadId == null &&
-      (creationSource === "web" || creationSource === "mobile"))
+    thread.archivedAt == null &&
+    (threadHasMainViewRequest(thread) ||
+      (isListedThreadLineage(thread.lineage) &&
+        (thread.pinnedAt != null ||
+          (thread.lineage.parentThreadId == null &&
+            (creationSource === "web" || creationSource === "mobile")))))
   );
 }
 
-export function mainViewThreadRef(entry: MainViewEntry) {
-  return entry.kind === "bot"
-    ? { environmentId: entry.environmentId, threadId: entry.bot.homeThreadId }
-    : { environmentId: entry.thread.environmentId, threadId: entry.thread.id };
-}
-
-export function mainViewRequestLabel(shell: EnvironmentThreadShell | undefined, resolve: M) {
-  if (shell?.hasPendingApprovals) return resolve(msg("Needs approval"));
-  if (shell?.hasPendingUserInput) return resolve(msg("Needs input"));
-  if (shell?.pendingGuestMessageCount) return resolve(msg("Guest request"));
-  const count = countOpenItems(shell?.openItems);
-  if (count === 0) return null;
-  return resolve(
-    msg`${plural({ count }, { one: part`${n} open item`, other: part`${n} open items` })}`,
-  );
-}
-
-export function mainViewEntryDetail(entry: MainViewEntry, resolve: M) {
-  const shell = entry.kind === "bot" ? entry.shell : entry.thread;
-  if (entry.attention === "needs-you") return mainViewRequestLabel(shell, resolve);
-  if (entry.attention === "failed") {
-    const error = shell?.source.lastError?.trim();
-    return error ? resolve(msg`Failed · ${{ error }}`) : resolve(msg("Failed"));
-  }
-  if (entry.attention === "unread") {
-    const latest =
-      entry.kind === "bot" ? entry.bot.lastReply : entry.thread.source.latestVisibleMessage;
-    return latest?.text ?? resolve(msg("Unread reply"));
-  }
-  if (entry.kind !== "bot") return null;
-  const status = botThreadShellStatus(entry.shell, entry.bot);
-  return status === "missing" || status === "archived" || status === "queue-held"
-    ? botThreadShellStatusLabel(status, resolve)
-    : null;
-}
-
-export function mainViewSearchDetail(
-  entry: MainViewEntry,
-  query: string,
-  context: readonly (string | null | undefined)[],
-) {
-  const shell = entry.kind === "bot" ? entry.shell : entry.thread;
-  const title = entry.kind === "bot" ? entry.bot.name : entry.thread.title;
-  const fields = [
-    ...(shell?.openItems ?? []).flatMap((item) => (item.status === "open" ? [item.title] : [])),
-    shell?.group?.name,
-    shell?.branch,
-    ...context,
-    ...(entry.kind === "bot" ? [entry.bot.lastReply?.text, entry.bot.id, shell?.title] : []),
-  ];
-  const match = fields.find((field) => field?.toLocaleLowerCase().includes(query));
-  if (match) return match;
-  return title.toLocaleLowerCase().includes(query) ? "" : null;
-}
-
-function mainViewThreadActivity(thread: EnvironmentThreadShell) {
-  if (!thread.source.latestRunQuiet) return resolveThreadActivityTimestamp(thread);
-  const authored =
-    thread.latestUserAuthoredMessageAt === undefined
-      ? thread.latestUserMessageAt
-      : thread.latestUserAuthoredMessageAt;
-  return authored ?? thread.createdAt;
+function threadHasUnseenCompletion(
+  thread: Pick<EnvironmentThreadShell, "latestRun" | "lastVisitedAt">,
+): boolean {
+  const completedAt = thread.latestRun?.completedAt;
+  if (!completedAt) return false;
+  const status = thread.latestRun?.status;
+  if (status === "interrupted" || status === "cancelled") return false;
+  const completedAtMs = Date.parse(completedAt);
+  if (Number.isNaN(completedAtMs)) return false;
+  if (!thread.lastVisitedAt) return false;
+  const lastVisitedAtMs = Date.parse(thread.lastVisitedAt);
+  if (Number.isNaN(lastVisitedAtMs)) return true;
+  return completedAtMs > lastVisitedAtMs;
 }
 
 function latestOwnerRequestAt(shell: EnvironmentThreadShell | undefined, failed = false) {
@@ -251,12 +129,8 @@ function latestOwnerRequestAt(shell: EnvironmentThreadShell | undefined, failed 
   for (const candidate of [
     request == null ? null : DateTime.formatIso(request.createdAt),
     shell?.pendingUserInputAt,
-    failed
-      ? (shell?.latestRun?.completedAt ??
-        shell?.latestRun?.startedAt ??
-        shell?.latestRun?.requestedAt)
-      : null,
-    ...(shell?.openItems ?? []).flatMap((item) => (item.status === "open" ? [item.updatedAt] : [])),
+    failed ? shell?.latestRun?.completedAt : null,
+    ...(shell?.openItems ?? []).flatMap((item) => (item.status === "open" ? [item.createdAt] : [])),
   ]) {
     if (candidate == null) continue;
     const time = Date.parse(candidate);
@@ -268,66 +142,57 @@ function latestOwnerRequestAt(shell: EnvironmentThreadShell | undefined, failed 
   return latest;
 }
 
+function failureSeen(shell: EnvironmentThreadShell | undefined): boolean {
+  const failedAt = Date.parse(shell?.latestRun?.completedAt ?? "");
+  const visitedAt = Date.parse(shell?.lastVisitedAt ?? "");
+  return failedAt <= visitedAt;
+}
+
 export function mainViewEntries(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly bots: ReadonlyArray<MainViewBot>;
 }): ReadonlyArray<MainViewEntry> {
-  const shells = new Map<string, EnvironmentThreadShell | undefined>();
-  for (const { environmentId, bot } of input.bots) {
-    shells.set(threadKey({ environmentId, threadId: bot.homeThreadId }), undefined);
-  }
-  const ranked: Array<{ entry: MainViewEntry; tier: number }> = [];
-  for (const thread of input.threads) {
-    const key = threadKey({ environmentId: thread.environmentId, threadId: thread.id });
-    if (shells.has(key)) {
-      shells.set(key, thread);
-      continue;
-    }
-    const requested = threadHasMainViewRequest(thread);
-    if (!isMainViewThreadCandidate(thread, requested)) continue;
-    if (!requested && thread.pinnedAt == null && thread.settledOverride === "settled") continue;
-    const needsYou = botNeedsYou(thread);
-    const failed = !needsYou && hasUnseenRunFailure(thread);
-    const unread = !needsYou && !failed && hasUnseenCompletion(thread);
-    const working = !needsYou && isThreadWorking(thread);
-    const attentionAt = needsYou
-      ? latestOwnerRequestAt(thread)
-      : failed || unread
-        ? thread.latestRun?.completedAt
-        : null;
-    ranked.push({
-      tier: needsYou || failed ? 0 : unread ? 1 : working ? 2 : 3,
-      entry: {
-        kind: "thread",
-        thread,
-        attention: needsYou ? "needs-you" : failed ? "failed" : unread ? "unread" : null,
-        activityAt: attentionAt ?? mainViewThreadActivity(thread),
-        working,
-      },
-    });
-  }
-  for (const { environmentId, bot } of input.bots) {
-    const shell = shells.get(threadKey({ environmentId, threadId: bot.homeThreadId }));
-    const status = botThreadShellStatus(shell, bot);
-    const unavailable = status === "archived" || status === "missing";
-    const failed = status === "failed" && shell !== undefined && hasUnseenRunFailure(shell);
-    const needsYou = !unavailable && botNeedsYou(shell);
+  const shells = new Map(
+    input.threads.map((thread) => [`${thread.environmentId}:${thread.id}`, thread]),
+  );
+  const ranked: Array<{ entry: MainViewEntry; tier: number }> = input.bots.map((botEntry) => {
+    const { environmentId, bot } = botEntry;
+    const shell = shells.get(`${environmentId}:${bot.homeThreadId}`);
+    const failed = botThreadShellStatus(shell, bot) === "failed" && !failureSeen(shell);
+    const needsYou = botNeedsYou(shell);
     const unreadAt =
-      !unavailable && !needsYou && !failed && botHasUnreadReply(bot, shell)
-        ? (bot.lastReply?.at ?? null)
-        : null;
-    ranked.push({
+      !needsYou && !failed && botHasUnreadReply(bot, shell) ? (bot.lastReply?.at ?? null) : null;
+    return {
       tier: needsYou || failed ? 0 : unreadAt !== null ? 1 : 4,
       entry: {
-        environmentId,
-        bot,
+        ...botEntry,
         kind: "bot",
         shell,
-        working: !needsYou && status === "working",
         attention: needsYou ? "needs-you" : failed ? "failed" : unreadAt !== null ? "unread" : null,
         activityAt: needsYou || failed ? latestOwnerRequestAt(shell, failed) : unreadAt,
       },
-    });
+    };
+  });
+  for (const thread of threadsWithoutBotHomes(input.threads, input.bots)) {
+    if (
+      isMainViewThreadCandidate(thread) &&
+      (threadHasMainViewRequest(thread) ||
+        thread.pinnedAt != null ||
+        thread.settledOverride !== "settled")
+    ) {
+      const needsYou = botNeedsYou(thread);
+      const unreadAt =
+        !needsYou && threadHasUnseenCompletion(thread)
+          ? (thread.latestRun?.completedAt ?? null)
+          : null;
+      const activityAt = needsYou
+        ? (latestOwnerRequestAt(thread) ?? resolveThreadActivityTimestamp(thread))
+        : (unreadAt ?? resolveThreadActivityTimestamp(thread));
+      ranked.push({
+        tier: needsYou ? 0 : unreadAt !== null ? 1 : threadRuntimeIsActive(thread.runtime) ? 2 : 3,
+        entry: { kind: "thread", thread, attention: needsYou ? "needs-you" : null, activityAt },
+      });
+    }
   }
   return ranked
     .map(({ entry, tier }) => ({
@@ -346,6 +211,8 @@ export function mainViewEntries(input: {
     )
     .map(({ entry }) => entry);
 }
+
+import { formatContextWindowTokens } from "../contextWindowTokens.ts";
 
 export type BotChatItem =
   | {
@@ -402,17 +269,14 @@ export function orderBotSchedules(tasks: ReadonlyArray<ScheduledTask>) {
 
 export function botNeedsYou(
   shell:
-    | (Pick<EnvironmentThreadShell, "hasPendingApprovals" | "hasPendingUserInput" | "openItems"> &
-        Partial<Pick<EnvironmentThreadShell, "pendingGuestMessageCount" | "source">>)
+    | Pick<EnvironmentThreadShell, "hasPendingApprovals" | "hasPendingUserInput" | "openItems">
     | null
     | undefined,
 ): boolean {
   return Boolean(
-    (shell?.hasPendingApprovals &&
-      shell.source?.pendingRuntimeRequest?.kind !== "dynamic_tool_call") ||
+    shell?.hasPendingApprovals ||
     shell?.hasPendingUserInput ||
-    shell?.pendingGuestMessageCount ||
-    hasOpenItems(shell?.openItems),
+    countOpenItems(shell?.openItems) > 0,
   );
 }
 
@@ -457,22 +321,18 @@ export function botThreadShellStatus(
 
 const BOT_THREAD_STATUS_LABELS = {
   idle: null,
-  working: msg("Working…"),
-  "needs-approval": msg("Needs your approval"),
-  "needs-input": msg("Needs your input"),
-  failed: msg("Failed"),
+  working: "Working…",
+  "needs-approval": "Needs your approval",
+  "needs-input": "Needs your input",
+  failed: "Failed",
   stopped: null,
-  missing: msg("Home thread missing"),
-  archived: msg("Home thread archived"),
-  "queue-held": msg("Queue held"),
+  missing: "Home thread missing",
+  archived: "Home thread archived",
+  "queue-held": "Queue held",
 } as const;
 
-export function botThreadShellStatusLabel(
-  status: ReturnType<typeof botThreadShellStatus>,
-  resolve: M = mSource,
-) {
-  const label = BOT_THREAD_STATUS_LABELS[status];
-  return label ? resolve(label) : null;
+export function botThreadShellStatusLabel(status: ReturnType<typeof botThreadShellStatus>) {
+  return BOT_THREAD_STATUS_LABELS[status];
 }
 
 type ChatRun = Pick<OrchestrationV2Run, "id" | "status" | "queueHeld">;
@@ -543,10 +403,7 @@ export function botConversationStatus(
   return { kind: "failed", error: error?.type === "error" ? error.failure.message : sessionError };
 }
 
-export function botWorkingLabel(
-  projection: OrchestrationV2ThreadProjection | null,
-  resolve: M = mSource,
-) {
+export function botWorkingLabel(projection: OrchestrationV2ThreadProjection | null) {
   if (projection === null || botConversationStatus(projection).kind !== "working") return null;
   const activeRunIds = new Set(
     projection.runs
@@ -561,8 +418,7 @@ export function botWorkingLabel(
       message.text.trim().length > 0,
   );
   const line = progress?.text.replace(/\s+/g, " ").trim();
-  const working = resolve(msg("Working…"));
-  return line ? `${working} · ${line}` : working;
+  return line ? `Working… · ${line}` : "Working…";
 }
 
 export function botChatHistoryStart(
@@ -589,18 +445,14 @@ export function shouldLoadEarlierBotChatHistory(input: {
   );
 }
 
-export function botChatRunStatusLabel(
-  status: OrchestrationV2Run["status"] | null,
-  resolve: M = mSource,
-) {
-  if (status === "failed") return resolve(msg("Failed"));
-  if (status === "interrupted" || status === "cancelled") return resolve(msg("Stopped"));
-  if (status === "queued") return resolve(msg("Queued"));
+export function botChatRunStatusLabel(status: OrchestrationV2Run["status"] | null) {
+  if (status === "failed") return "Failed";
+  if (status === "interrupted" || status === "cancelled") return "Stopped";
+  if (status === "queued") return "Queued";
   return null;
 }
 
 export function buildBotChat(input: {
-  readonly resolve?: M;
   readonly bot: BotSummary;
   readonly since?: number | undefined;
   readonly detail?: BotDetail | null;
@@ -714,7 +566,7 @@ export function buildBotChat(input: {
           kind: "compaction" as const,
           id: `compaction:${item.id}`,
           at: DateTime.toEpochMillis(item.completedAt ?? item.updatedAt),
-          text: `${(input.resolve ?? mSource)(msg("Context reset"))}${sizes}`,
+          text: `Context reset${sizes}`,
         },
       ];
     }),
@@ -880,56 +732,36 @@ export function botRouteEnvironment(
 
 type BotRouteEntry = {
   readonly environmentId: EnvironmentId;
-  readonly bot: Pick<
-    BotSummary,
-    "id" | "homeThreadId" | "homeThreadArchived" | "homeThreadMissing"
-  >;
+  readonly bot: { readonly id: string };
 };
 
 export function botRouteKey(entry: BotRouteEntry): string {
-  return JSON.stringify([entry.environmentId, entry.bot.id, entry.bot.homeThreadId]);
+  return JSON.stringify([entry.environmentId, entry.bot.id]);
 }
 
-export const EMPTY_BOT_MESSAGE: {
-  readonly text: string;
-  readonly picked: string | null;
-  readonly sending: boolean;
-} = { text: "", picked: null, sending: false };
-
-const botDrafts = Atom.family((_key: string) =>
-  Atom.make(EMPTY_BOT_MESSAGE).pipe(Atom.setIdleTTL(15 * 60_000)),
-);
-
-export function botMessageDraft(bots: readonly BotRouteEntry[]) {
-  return botDrafts(JSON.stringify(bots.map(botRouteKey).sort()));
+export function heldBotRouteSuggestion(input: {
+  readonly routeText: string | null;
+  readonly routed: { readonly botId: string | null } | null;
+  readonly heldBotId: string | null;
+}): string | null {
+  if (input.routeText === null) return null;
+  if (input.routed === null) return input.heldBotId;
+  return input.routed.botId;
 }
 
-export function botRouteRequest(
-  bots: ReadonlyArray<BotRouteEntry>,
-  picked: string | null,
-  text: string,
-  debouncedText: string,
-) {
-  if (picked !== null || bots.length < 2 || text.trim() !== debouncedText.trim()) return null;
-  const environmentId = botRouteEnvironment(bots);
-  const message = botRouteText(text);
-  return environmentId && message ? { environmentId, input: { text: message } } : null;
+export function botRoutePickerLabel(botName: string | null, isRouting: boolean): string {
+  if (botName !== null) return `→ ${botName}`;
+  return isRouting ? "Finding a bot…" : "Pick a bot";
 }
 
-export function botMessageRecipient<T extends BotRouteEntry>(
+export function findRoutedBot<T extends BotRouteEntry>(
   bots: ReadonlyArray<T>,
-  picked: string | null,
-  request: ReturnType<typeof botRouteRequest>,
-  suggestion: { readonly botId: string | null } | null,
+  choice: { readonly environmentId: EnvironmentId; readonly botId: string } | null,
 ): T | null {
-  const chosen =
-    picked !== null
-      ? bots.find((entry) => botRouteKey(entry) === picked)
-      : bots.length === 1
-        ? bots[0]
-        : bots.find(
-            (entry) =>
-              entry.environmentId === request?.environmentId && entry.bot.id === suggestion?.botId,
-          );
-  return chosen && !chosen.bot.homeThreadMissing && !chosen.bot.homeThreadArchived ? chosen : null;
+  if (choice === null) return null;
+  return (
+    bots.find(
+      (entry) => entry.environmentId === choice.environmentId && entry.bot.id === choice.botId,
+    ) ?? null
+  );
 }

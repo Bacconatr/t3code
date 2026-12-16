@@ -20,8 +20,8 @@ import { useThreadSearchHistory } from "./useThreadSearchHistory";
 import { useProjects } from "../../state/entities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
-  homeSearchThreadShellsAtom,
-  homeThreadShellsAtom,
+  searchThreadShellsAtom,
+  steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
 } from "../../state/threads";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
@@ -77,7 +77,7 @@ export function HomeRouteScreen() {
   );
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
-      searching ? homeSearchThreadShellsAtom : homeThreadShellsAtom,
+      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
   );

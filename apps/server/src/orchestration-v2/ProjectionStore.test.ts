@@ -18,7 +18,6 @@ import {
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadShellSnapshot,
   NodeId,
-  OpenItemId,
   PlanId,
   ProjectId,
   ProviderDriverKind,
@@ -67,7 +66,6 @@ import {
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
 } from "./threadHistoryPaging.ts";
-import { loadSubscriberShellSnapshot } from "./ShellStream.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
@@ -16702,61 +16700,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isFalse(selExpandedIds.has(String(selSubstantive.itemId)));
         assert.isFalse(selExpandedIds.has(String(selSignoff.itemId)));
       }),
-  );
-
-  it.effect("keeps idle workers with unanswered or recently resolved questions on reconnect", () =>
-    Effect.gen(function* () {
-      const store = yield* ProjectionStore.ProjectionStoreV2;
-      const sql = yield* SqlClient.SqlClient;
-      const now = yield* DateTime.now;
-      const rootId = ThreadId.make("thread:inbox");
-      const root = makeThread(rootId, now);
-      yield* store.apply(threadCreatedEvent("event:inbox", root));
-      for (const state of ["open", "recent", "older"] as const) {
-        const threadId = ThreadId.make(`thread:inbox:${state}`);
-        const at = DateTime.formatIso(
-          state === "older" ? DateTime.subtract(now, { days: 2 }) : now,
-        );
-        const thread = makeThread(threadId, now, {
-          projectId: root.projectId,
-          lineage: {
-            parentThreadId: rootId,
-            rootThreadId: rootId,
-            relationshipToParent: "subagent",
-          },
-          openItems: [
-            {
-              id: OpenItemId.make(`item:${state}`),
-              threadId,
-              title: "Ship today?",
-              status: state === "open" ? "open" : "dropped",
-              createdAt: at,
-              updatedAt: at,
-              resolvedAt: state === "open" ? null : at,
-            },
-          ],
-        });
-        yield* store.apply(threadCreatedEvent(`event:inbox:${state}`, thread));
-      }
-      const { snapshot } = yield* loadSubscriberShellSnapshot({
-        sql,
-        listShellIndex: store.listActiveShellIndex(),
-        readThreads: (threadIds) =>
-          store.readShellSnapshot({
-            location: "active",
-            ...(threadIds === undefined ? {} : { threadIds }),
-          }),
-        listProjects: Effect.succeed([]),
-        latestSequence: Effect.succeed(0),
-        options: { omitIdleSubagents: true, omitOlderSettled: true },
-      });
-      assert.sameMembers(
-        snapshot.threads
-          .filter((thread) => thread.lineage.rootThreadId === rootId)
-          .map((thread) => thread.id),
-        [rootId, "thread:inbox:open", "thread:inbox:recent"],
-      );
-    }),
   );
 
   it.effect(
