@@ -155,7 +155,7 @@ it.effect(
       const quiet = byId.get("quiet");
       assert.equal(quiet?.last_run_status, "never");
       assert.equal(quiet?.run_count, 0);
-      assert.isTrue((quiet?.next_run_at ?? "") > now);
+      assert.equal(quiet?.next_run_at, "2026-09-09T12:01:00.000Z");
       const recovered = byId.get("recovered");
       assert.equal(recovered?.last_run_status, "succeeded");
       assert.isNull(recovered?.last_run_error);
