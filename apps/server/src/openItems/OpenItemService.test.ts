@@ -23,7 +23,7 @@ import * as BotService from "../bots/BotService.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderTurnStartFixtures from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
