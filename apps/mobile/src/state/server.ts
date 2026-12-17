@@ -14,15 +14,6 @@ import { environmentSession } from "./session";
 
 const serverAtoms = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
-  omitKeybindings: true,
-  sparseSettings: true,
-  usageLimitSources: true,
-  hostPressure: true,
-  usageLimitsCommand: true,
-  providerCatalogsOnDemand: true,
-  providerCatalogDigests: true,
-  providerStatusDeltas: true,
-  modelCapabilityProfiles: true,
   omitRefreshedProviders: true,
 });
 const botListAtom = Atom.family((environmentId: EnvironmentId) =>
