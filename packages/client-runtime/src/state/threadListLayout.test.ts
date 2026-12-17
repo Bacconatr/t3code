@@ -126,6 +126,22 @@ describe("buildThreadListItems", () => {
     );
   });
 
+  it("shows a lone group member without its heading even when the group was collapsed", () => {
+    const group = { id: "solo-group", name: "One remaining" };
+    const thread = { ...active!, group };
+    const layout = buildThreadListItems({
+      threads: [thread],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      toggledGroupKeys: new Set([group.id]),
+    });
+
+    expect(layout.groupHeadings).toEqual([]);
+    expect(layout.items.map(({ thread }) => thread.group)).toEqual([group]);
+    expect(layout.items[0]?.outline).toBeUndefined();
+  });
+
   it("lays out collapsible group headings and shares snooze wake labels", () => {
     const groupA = { id: "group-a", name: "Alpha" };
     const groupB = { id: "group-b", name: "Beta" };

@@ -47,10 +47,12 @@ import {
   readThreadShell,
   useProjects,
   useQuietThreadShells,
+  useVisibleThreadShells,
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -58,6 +60,8 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { BotsSidebar } from "./bots/BotsSidebar";
+import { useBotsData } from "./bots/BotsDataProvider";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -75,7 +79,7 @@ vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock(import("./bots/BotsDataProvider"), () => ({
-  useBotsData: () => ({ bots: [], queries: [] }),
+  useBotsData: vi.fn(() => ({ bots: [], queries: [] })),
 }));
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
@@ -250,8 +254,11 @@ it("groups regular Bots threads while keeping bot and needs-you rows visible", a
   const first = { ...threadShell(web.id, 21), group };
   const second = { ...threadShell(web.id, 22), group };
   const needsYou = { ...threadShell(web.id, 23), group };
+  const soloGroup = { id: "solo-group", name: "One remaining" };
+  const solo = { ...threadShell(web.id, 24), group: soloGroup };
+  localStorage.setItem(storageKey, JSON.stringify([soloGroup.id]));
   vi.mocked(useProjects).mockReturnValue([web]);
-  vi.mocked(useQuietThreadShells).mockReturnValue([first, second, needsYou]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([first, second, needsYou, solo]);
   vi.mocked(useThreadRouteTarget).mockReturnValue(null);
   await using screen = await render(
     <SidebarProvider>
@@ -263,6 +270,7 @@ it("groups regular Bots threads while keeping bot and needs-you rows visible", a
             { botRow: <li key="release-bot">Release bot</li> },
             { thread: first },
             { thread: second },
+            { thread: solo },
           ],
           fixedHeader: null,
           states: null,
@@ -270,6 +278,10 @@ it("groups regular Bots threads while keeping bot and needs-you rows visible", a
       />
     </SidebarProvider>,
   );
+  await expect.element(screen.getByText(solo.title, { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^One remaining/ }))
+    .not.toBeInTheDocument();
   const heading = screen.getByRole("button", { name: /^Release cleanup/ });
   await expect.element(heading).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText(first.title, { exact: true })).toBeVisible();
@@ -279,6 +291,50 @@ it("groups regular Bots threads while keeping bot and needs-you rows visible", a
   await expect.element(screen.getByText(second.title, { exact: true })).not.toBeInTheDocument();
   await expect.element(screen.getByText(needsYou.title, { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Release bot", { exact: true })).toBeVisible();
+});
+
+it("removes a grouped bot home through its row menu", async () => {
+  const web = project("bot-home-group");
+  const group = { id: "bot-group", name: "Bot group" };
+  const shell = { ...threadShell(web.id, 25), group };
+  const send = vi.fn(async () => AsyncResult.success(undefined));
+  using stack = new DisposableStack();
+  stack.defer(() => {
+    vi.mocked(useBotsData).mockReset();
+    vi.mocked(useVisibleThreadShells).mockReset();
+    vi.mocked(useEnvironmentScope).mockReset();
+    vi.mocked(useOrchestrationCommand).mockReset();
+  });
+  vi.mocked(useBotsData).mockReturnValue({
+    bots: [
+      {
+        environmentId: shell.environmentId,
+        refresh: () => {},
+        bot: {
+          id: "helper",
+          name: "Helper",
+          homeThreadId: shell.id,
+          scheduledTaskIds: [],
+          paused: false,
+        },
+      },
+    ],
+    queries: [],
+  });
+  vi.mocked(useVisibleThreadShells).mockReturnValue([shell]);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  vi.mocked(useOrchestrationCommand).mockReturnValue(send);
+  await using screen = await render(
+    <SidebarProvider>
+      <BotsSidebar />
+    </SidebarProvider>,
+  );
+  await screen.getByRole("button", { name: "More actions for Helper" }).click();
+  await screen.getByRole("menuitem", { name: "Remove from group" }).click();
+  expect(send).toHaveBeenCalledWith({
+    environmentId: shell.environmentId,
+    input: { threadId: shell.id, group: null, expectedGroup: group },
+  });
 });
 
 describe("sidebar render isolation", () => {

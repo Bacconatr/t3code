@@ -157,6 +157,7 @@ function sidebarOutlines(
   }
   for (const [section, threads] of sections) {
     for (const [groupId, members] of threadGroups(threads)) {
+      if (members.length < 2) continue;
       const keys = members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
       const id = `group:${section}:${groupId}`;
       const group = members[0]!.group!;

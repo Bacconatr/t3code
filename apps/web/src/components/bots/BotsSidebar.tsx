@@ -4,9 +4,10 @@ import {
   type MainViewBotEntry,
 } from "@t3tools/client-runtime/state/bot-conversation";
 import { countOpenItems } from "@t3tools/client-runtime/state/open-items";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { n, part, plural, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
@@ -15,13 +16,16 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { startNewThreadFromContext } from "../../lib/chatThreadActions";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { useEnvironments } from "../../state/environments";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import Sidebar from "../Sidebar";
+import { ungrouped, useSetThreadGroups } from "../ThreadGroupDialog";
 import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "../sidebar/routeReveal";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarGroup, useSidebar } from "../ui/sidebar";
 import { BotAvatar } from "./BotAvatar";
 import { useBotsData } from "./BotsDataProvider";
@@ -189,7 +193,7 @@ export function BotsSidebar() {
 }
 
 function BotListItem({
-  entry: { bot, shell, attention, activityAt },
+  entry: { bot, shell, attention, activityAt, environmentId },
   selected,
   environmentLabel,
   refresh,
@@ -227,6 +231,10 @@ function BotListItem({
     : activityAt === null
       ? ""
       : formatRelativeTimeLabel(activityAt, Date.parse(`${now}:00.000Z`), m);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const setThreadGroups = useSetThreadGroups();
+  const groupedShell = canOperate && shell?.group ? shell : null;
   const wasWorking = useRef(working);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh server bot data when its thread run settles
   useEffect(() => {
@@ -234,13 +242,21 @@ function BotListItem({
     wasWorking.current = working;
   }, [working, refresh]);
   return (
-    <li>
+    <li
+      className="flex items-center"
+      onContextMenu={
+        groupedShell
+          ? (event) => {
+              event.preventDefault();
+              setMenuOpen(true);
+            }
+          : undefined
+      }
+    >
       <button
         type="button"
         aria-current={selected ? "page" : undefined}
-        aria-label={[name, environmentLabel, shell?.group?.name, detail, time]
-          .filter(Boolean)
-          .join(", ")}
+        aria-label={[name, environmentLabel, detail, time].filter(Boolean).join(", ")}
         className={cn(
           "flex w-full min-w-0 gap-3 rounded-md px-3 text-left hover:bg-accent/60",
           quiet ? "items-center py-1" : "items-start py-2",
@@ -262,14 +278,31 @@ function BotListItem({
             {!quiet ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
             {time ? <span className="shrink-0 text-xs text-muted-foreground">{time}</span> : null}
           </span>
-          {shell?.group ? (
-            <span className="block truncate text-xs text-muted-foreground">{shell.group.name}</span>
-          ) : null}
           {detail !== null ? (
             <span className="block truncate text-xs text-foreground">{detail}</span>
           ) : null}
         </span>
       </button>
+      {groupedShell ? (
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`More actions for ${{ name }}`}
+              />
+            }
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => void setThreadGroups(ungrouped([groupedShell]))}>
+              {gt`Remove from group`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
     </li>
   );
 }

@@ -670,6 +670,10 @@ export function layoutThreadGroupSection(input: {
     const members = groups.get(group.id);
     if (members) {
       groups.delete(group.id);
+      if (members.length < 2) {
+        shown.push(thread);
+        continue;
+      }
       const collapsed = threadGroupCollapsed(section, group.id, input.toggledGroupKeys);
       if (collapsed) collapsedIds.add(group.id);
       const wake = members[0]!.snoozedUntil ?? null;

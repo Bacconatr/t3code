@@ -55,9 +55,7 @@ export function MainViewBotRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[name, environmentLabel, shell?.group?.name, detail, time]
-        .filter(Boolean)
-        .join(", ")}
+      accessibilityLabel={[name, environmentLabel, detail, time].filter(Boolean).join(", ")}
       accessibilityActions={
         editGroup ? [{ name: "editGroup", label: gt`Edit thread group` }] : undefined
       }
@@ -93,11 +91,6 @@ export function MainViewBotRow({
           {!quiet ? <View className="size-1.5 rounded-full bg-primary" /> : null}
           {time ? <Text className="text-xs text-foreground-muted">{time}</Text> : null}
         </View>
-        {shell?.group ? (
-          <Text numberOfLines={1} className="text-xs text-foreground-muted">
-            {shell.group.name}
-          </Text>
-        ) : null}
         {detail !== null ? (
           <Text numberOfLines={1} className="text-xs text-foreground">
             {detail}
