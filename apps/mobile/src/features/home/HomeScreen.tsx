@@ -13,7 +13,11 @@ import {
   threadsWithoutBotHomes,
   type MainViewBotEntry,
 } from "@t3tools/client-runtime/state/bot-conversation";
-import { threadGroupRows, threadGroups } from "@t3tools/client-runtime/state/thread-groups";
+import {
+  threadGroupIcons,
+  threadGroupRows,
+  threadGroups,
+} from "@t3tools/client-runtime/state/thread-groups";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef, LegendListState } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -185,7 +189,7 @@ function homeListItems(
     return [entry.thread];
   });
   const membersByGroup = threadGroups(groupedThreads);
-  const outlines = threadGroupRows(groupedThreads);
+  const outlines = threadGroupRows(groupedThreads, threadGroupIcons(groupedThreads));
   const activityRows = entries.flatMap((entry): HomeContentItem[] => {
     if (entry.kind === "bot") {
       return [{ type: "bot", key: `bot:${entry.environmentId}:${entry.bot.id}`, entry, now }];

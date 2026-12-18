@@ -126,6 +126,7 @@ describe("createBotFeedFilter", () => {
       const draft: ThreadFeedEntry = {
         type: "sent-message",
         id: "draft",
+        itemId: TurnItemId.make("draft"),
         createdAt: at,
         runId: RunId.make("run"),
         text: "Draft reply to Michal",
