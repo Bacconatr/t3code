@@ -156,6 +156,7 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
       instanceId: INSTANCE_ID,
       driver: DRIVER,
       hasNeedsOwnTurn: true,
+      supportsCompaction: true,
       getCapabilities: () => Effect.succeed(CAPABILITIES),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => (++imports === 1 ? coldImport.promise : Promise.resolve()),
@@ -191,6 +192,7 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
       Scope.provide(ownerScope),
     );
 
+    assert.strictEqual(adapter.supportsCompaction, true);
     assert.deepStrictEqual(yield* adapter.getCapabilities(), CAPABILITIES);
     assert.deepStrictEqual(
       yield* adapter.planSelectionTransition({
@@ -294,6 +296,7 @@ it.effect(
             Effect.fail(new TextGenerationError({ operation, detail: "unused" }));
           return {
             generateCommitMessage: () => unsupported("generateCommitMessage"),
+            generateBotRoute: () => unsupported("generateBotRoute"),
             generatePrContent: () => unsupported("generatePrContent"),
             generateBranchName: () => unsupported("generateBranchName"),
             generateThreadTitle: () => Effect.succeed({ title: `title:${dep.label}` }),

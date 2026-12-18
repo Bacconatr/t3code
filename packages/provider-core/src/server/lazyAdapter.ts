@@ -62,6 +62,7 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
     input: ProviderSelectionTransitionInput,
   ) => Effect.Effect<ProviderSelectionTransitionPlan, ProviderAdapterError>;
   readonly hasNeedsOwnTurn?: boolean;
+  readonly supportsCompaction?: boolean;
   readonly loadModule: () => Promise<Module>;
   readonly create: (
     module: Module,
@@ -125,6 +126,9 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
     instanceId: options.instanceId,
     preload,
     driver: options.driver,
+    ...(options.supportsCompaction === undefined
+      ? {}
+      : { supportsCompaction: options.supportsCompaction }),
     ...(options.checksVersionAtHandshake === undefined
       ? {}
       : { checksVersionAtHandshake: options.checksVersionAtHandshake }),
