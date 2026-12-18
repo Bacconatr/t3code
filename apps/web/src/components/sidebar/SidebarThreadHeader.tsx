@@ -26,7 +26,7 @@ export interface SidebarThreadHeaderProps {
   searchQuery: string;
   searchLabel?: string;
   onSearchQueryChange: (value: string) => void;
-  onSearchFocus: () => void;
+  onSearchFocus?: () => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   searchResultCount: number;

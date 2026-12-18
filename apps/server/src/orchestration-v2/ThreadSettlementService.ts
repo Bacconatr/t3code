@@ -313,7 +313,7 @@ export function resolveAutoSettlementAt(input: {
     if (isSnoozed(thread, input.nowMs)) return null;
     const rootNode = thread.latestRunlessRootNode;
     const status = thread.latestRunId === null ? rootNode?.status : thread.status;
-    if (status === "failed" || hasOpenLink || pullRequest?.state === "open") return null;
+    if (status === "failed" || hasUnfinishedLink || pullRequest?.state === "open") return null;
     return status !== undefined && workHasEnded(status)
       ? (thread.latestRunCompletedAt ?? rootNode?.completedAt ?? thread.updatedAt)
       : null;
