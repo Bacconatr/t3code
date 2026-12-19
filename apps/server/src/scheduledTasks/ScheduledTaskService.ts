@@ -1812,6 +1812,9 @@ ${checkOutput}`
           const [row] = yield* getRows(task.id);
           const current = row === undefined ? null : yield* decodeRow(row, origin);
           const scheduleSource = current ?? task;
+          // An unscheduled run starts a fresh interval, unless an edit during dispatch saved a new slot.
+          const keepIntervalSlot =
+            trigger === "scheduled" || !isSameSchedule(active.schedule, scheduleSource.schedule);
           // A save that pointed the task at another thread mid-run is not refused by this move.
           const movedOff = moved && scheduleSource.threadId === active.threadId;
           const completed: ScheduledTask = {
@@ -1824,7 +1827,7 @@ ${checkOutput}`
               : nextRunAfterRun(
                   { ...scheduleSource, lastRunAt: startedAtIso },
                   completedAt,
-                  trigger === "scheduled" ? scheduleSource.nextRunAt : null,
+                  keepIntervalSlot ? scheduleSource.nextRunAt : null,
                 ),
             lastRunStatus,
             lastRunError,
@@ -2061,6 +2064,8 @@ ${checkOutput}`
                 )
                   ? iso(slot)
                   : nextRunAfterRun(task, now);
+              const hasIntervalSlot =
+                task.enabled && task.schedule.type === "interval" && Option.isSome(scheduledNext);
               // A one-time run, a still-due fixed-time slot inside its grace period, or an interval
               // run that was due when it started (not a Run now ahead of it) commits its dispatch
               // with an accepted receipt; without one, run it again.
@@ -2073,16 +2078,16 @@ ${checkOutput}`
                       Option.isSome(scheduledNext) &&
                       DateTime.toEpochMillis(scheduledNext.value) <= DateTime.toEpochMillis(slot)
                     ? Option.some(slot)
-                    : task.enabled &&
-                        task.schedule.type === "interval" &&
+                    : hasIntervalSlot &&
                         Option.isSome(startedAt) &&
-                        Option.isSome(scheduledNext) &&
                         DateTime.toEpochMillis(scheduledNext.value) <=
                           DateTime.toEpochMillis(startedAt.value)
                       ? scheduledNext
                       : Option.none();
+              // An edit during dispatch can move the interval slot into the future. Its receipt
+              // still determines cadence even though that slot cannot be retried.
               const accepted =
-                Option.isSome(retryAt) &&
+                (Option.isSome(retryAt) || hasIntervalSlot) &&
                 Option.isSome(startedAt) &&
                 (yield* sql<{ readonly command_id: string }>`
                   SELECT command_id FROM orchestration_command_receipts
@@ -2097,7 +2102,7 @@ ${checkOutput}`
                   Effect.map((rows) => rows.map((row) => row.command_id)),
                   Effect.orElseSucceed(() => false as const),
                 ));
-              const retry = accepted !== false && accepted.length === 0;
+              const retry = Option.isSome(retryAt) && accepted !== false && accepted.length === 0;
               // A dispatched scheduled run keeps the cadence of its slot, as when it finishes.
               const keepCadence =
                 accepted !== false && accepted.some((id) => id.endsWith(":scheduled"));
@@ -2105,7 +2110,7 @@ ${checkOutput}`
                 UPDATE scheduled_tasks
                 SET last_run_status = 'failed',
                     last_run_error = 'Run was interrupted by a server restart.',
-                    next_run_at = ${retry && Option.isSome(retryAt) ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : next},
+                    next_run_at = ${retry ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : next},
                     updated_at = ${iso(now)},
                     run_count = run_count + CASE WHEN ${retry ? 1 : 0} = 1 THEN 0 WHEN EXISTS (
                       SELECT 1 FROM scheduled_task_webhook_pending
