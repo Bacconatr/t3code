@@ -76,6 +76,7 @@ describe("attachTimelineViewport", () => {
         navigationReleasesFollow(navigation, {
           contentScrollsUp: () => timeline.scrollTop > 0,
           awayFromEnd: () => false,
+          restoringToEnd: viewport.restoringToEnd,
         }),
       ),
     );
