@@ -1473,7 +1473,7 @@ describe("MessagesTimeline citations", () => {
       setTimelineAnchor,
     });
     return (
-      <div className="relative flex h-80 w-[640px] flex-col">
+      <div data-chat-canvas className="relative flex h-80 w-[640px] flex-col">
         <MessagesTimeline
           {...staticProps}
           listRef={listRef}
