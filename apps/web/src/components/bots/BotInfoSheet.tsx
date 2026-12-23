@@ -114,7 +114,7 @@ export function BotInfoSheet(props: {
               ))
             )}
             {paused ? (
-              <p className="text-muted-foreground">Resume the bot to change its schedules.</p>
+              <p className="text-muted-foreground">Resume the tot to change its schedules.</p>
             ) : null}
             <PauseBotButton
               bot={props.bot}
@@ -181,7 +181,7 @@ function BotModelPicker(props: {
   const settings = useEnvironmentSettings(props.environmentId);
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
-    label: "bot model selection",
+    label: "tot model selection",
     reportFailure: false,
   });
   const [busy, setBusy] = useState(false);
@@ -330,7 +330,7 @@ function PauseBotButton(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: paused ? "Could not resume bot" : "Could not pause bot",
+          title: paused ? "Could not resume tot" : "Could not pause tot",
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -339,7 +339,7 @@ function PauseBotButton(props: {
 
   return (
     <Button variant="outline" disabled={busy} onClick={() => void toggle()}>
-      {paused ? "Resume bot" : "Pause bot"}
+      {paused ? "Resume tot" : "Pause tot"}
     </Button>
   );
 }
@@ -352,7 +352,7 @@ function ScheduleRow(props: {
   const navigate = useNavigate();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const setEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
-    label: "bot schedule toggle",
+    label: "tot schedule toggle",
   });
   const [busy, setBusy] = useState(false);
 

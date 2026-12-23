@@ -85,7 +85,7 @@ export function BotRouteComposer() {
         stackedThreadToast({
           type: "error",
           title: `Could not message ${bot.name}`,
-          description: "Its home thread is not loaded yet. Open the bot and try again.",
+          description: "Its home thread is not loaded yet. Open the tot and try again.",
         }),
       );
       return;
@@ -130,8 +130,8 @@ export function BotRouteComposer() {
       }}
     >
       <Textarea
-        aria-label="Message a bot"
-        placeholder="Tell a bot…"
+        aria-label="Message a tot"
+        placeholder="Tell a tot…"
         value={text}
         maxLength={8_000}
         onChange={(event) => setText(event.target.value)}
@@ -147,7 +147,7 @@ export function BotRouteComposer() {
           <DropdownMenuTrigger
             render={<Button size="xs" variant="secondary" />}
             className="min-w-0 max-w-full"
-            aria-label={chosen ? `Send to ${chosen.bot.name}, change bot` : "Pick a bot"}
+            aria-label={chosen ? `Send to ${chosen.bot.name}, change tot` : "Pick a tot"}
           >
             <span className="truncate">
               {botRoutePickerLabel(chosen?.bot.name ?? null, route.isPending)}

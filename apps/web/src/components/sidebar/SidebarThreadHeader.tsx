@@ -97,7 +97,7 @@ export function SidebarThreadHeader({
             aria-label={
               !searchLabel || searchLabel === gt`Search threads`
                 ? gt`Clear thread search`
-                : gt`Clear bot search`
+                : gt`Clear tot search`
             }
             onClick={() => {
               onClearSearch();

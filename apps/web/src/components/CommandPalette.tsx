@@ -2146,8 +2146,8 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:bots",
-    searchTerms: ["bots", "agents", "home", "schedules"],
-    title: gt`Open Bots`,
+    searchTerms: ["tots", "bots", "agents", "home", "schedules"],
+    title: gt`Open Tots`,
     icon: <BotIcon className={ITEM_ICON_CLASS} />,
     shortcutCommand: "bots.open",
     run: openBots,

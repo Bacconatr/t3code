@@ -525,7 +525,7 @@ function AppSidebarLayoutContent({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={isOnBots ? gt`Bots` : gt`Threads`}
+              aria-label={isOnBots ? gt`Tots` : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,

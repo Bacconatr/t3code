@@ -11,6 +11,6 @@ export function BotsDataProvider({ children }: { readonly children: ReactNode })
 
 export function useBotsData() {
   const data = useContext(BotsDataContext);
-  if (data === null) throw new Error("Bots data requires BotsDataProvider");
+  if (data === null) throw new Error("Tots data requires BotsDataProvider");
   return data;
 }

@@ -949,6 +949,16 @@ export default defineConfig({
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
       },
+      {
+        // Taken as is from vardior/t3code, which does not follow these; rewriting it would conflict with every update.
+        files: ["apps/web/src/components/bots/**"],
+        rules: {
+          "t3code/no-untranslated-copy": "off",
+          "t3code/no-manual-memo": "off",
+          "t3code/no-unreasoned-state-sync": "off",
+          "t3code/require-centered-scroll-gutter": "off",
+        },
+      },
     ],
     options: {
       reportUnusedDisableDirectives: "error",

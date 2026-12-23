@@ -275,7 +275,7 @@ export function startThreadNotifications(
             ),
         },
         actionProps: {
-          children: destination.to === "/bots" ? m(msg("Open bot")) : m(msg("Open thread")),
+          children: destination.to === "/bots" ? m(msg("Open tot")) : m(msg("Open thread")),
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;

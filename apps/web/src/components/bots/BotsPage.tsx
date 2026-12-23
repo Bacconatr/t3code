@@ -54,27 +54,27 @@ export function BotsPage({
   const pageState = unavailable ? (
     <BotsState
       title="Environment disconnected"
-      description="Connect to the environment to see its bots."
+      description="Connect to the environment to see its tots."
     />
   ) : loading ? (
-    <BotsState title="Loading bots…" />
+    <BotsState title="Loading tots…" />
   ) : failedQuery ? (
     <BotsState
-      title="Could not load bots"
+      title="Could not load tots"
       description={failedQuery.error!}
       retry={failedQuery.refresh}
     />
   ) : !relevantQueries.some((query) => query.supported) ? (
     <BotsState
-      title="Bots aren't available"
-      description="This environment's server doesn't support bots."
+      title="Tots aren't available"
+      description="This environment's server doesn't support tots."
     />
   ) : botId ? (
-    <BotsState title="Bot not found" description="This bot may have been removed." />
+    <BotsState title="Tot not found" description="This tot may have been removed." />
   ) : (
     <BotsState
-      title="No bots yet"
-      description="Add a bot folder to the bots directory in your T3 home."
+      title="No tots yet"
+      description="Add a folder for it to the bots directory in your T3 home."
     />
   );
   useEffect(() => {

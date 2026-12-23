@@ -20,7 +20,7 @@ export function BotsSidebarItem({
   return (
     <SidebarUtilityItem
       icon={<BotIcon />}
-      label={count > 0 ? `Bots, ${count} need you` : "Bots"}
+      label={count > 0 ? `Tots, ${count} need you` : "Tots"}
       count={count}
       onClick={handleClick}
     />

@@ -121,7 +121,7 @@ export function BotsSidebar() {
                 {gt`Threads`}
               </Button>
               <span className="min-w-0 truncate text-sm font-medium">
-                {needsYouCount > 0 ? gt`Bots · ${{ count: needsYouCount }} need you` : gt`Bots`}
+                {needsYouCount > 0 ? gt`Tots · ${{ count: needsYouCount }} need you` : gt`Tots`}
               </span>
             </div>
             <SidebarThreadHeader
@@ -146,7 +146,7 @@ export function BotsSidebar() {
               showNewThreadInProjectHint={projects.length > 1}
               searchInputRef={searchInputRef}
               searchQuery={query}
-              searchLabel={gt`Search bots and threads`}
+              searchLabel={gt`Search tots and threads`}
               onSearchQueryChange={setQuery}
               onSearchKeyDown={(event) => {
                 if (event.key === "Escape" && query.length > 0) {
@@ -168,12 +168,12 @@ export function BotsSidebar() {
               return entry.error ? (
                 <BotsState
                   key={entry.environmentId}
-                  title={gt`Could not load bots from ${{ label }}`}
+                  title={gt`Could not load tots from ${{ label }}`}
                   description={entry.error}
                   retry={entry.refresh}
                 />
               ) : entry.isLoading && entry.data === null ? (
-                <BotsState key={entry.environmentId} title={gt`Loading bots…`} />
+                <BotsState key={entry.environmentId} title={gt`Loading tots…`} />
               ) : null;
             })}
             {environments
@@ -182,7 +182,7 @@ export function BotsSidebar() {
                 <BotsState
                   key={environment.environmentId}
                   title={gt`${{ label: environment.label }} is disconnected`}
-                  description={gt`Reconnect to message these bots.`}
+                  description={gt`Reconnect to message these tots.`}
                 />
               ))}
           </>
@@ -236,7 +236,6 @@ function BotListItem({
   const setThreadGroups = useSetThreadGroups();
   const groupedShell = canOperate && shell?.group ? shell : null;
   const wasWorking = useRef(working);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh server bot data when its thread run settles
   useEffect(() => {
     if (wasWorking.current && !working) refresh?.();
     wasWorking.current = working;

@@ -32,9 +32,9 @@ import { useBotPreviewShortcuts } from "./useBotPreviewShortcuts";
 
 export function BotsBreadcrumb(props: { readonly botName: string | null }) {
   return (
-    <WorkspaceBreadcrumb ariaLabel="Bots breadcrumb" className="min-w-0 flex-1">
+    <WorkspaceBreadcrumb ariaLabel="Tots breadcrumb" className="min-w-0 flex-1">
       <WorkspaceBreadcrumbItem current={props.botName === null}>
-        <h1>Bots</h1>
+        <h1>Tots</h1>
       </WorkspaceBreadcrumbItem>
       {props.botName !== null ? (
         <>
@@ -148,7 +148,7 @@ export function BotChat(props: {
         <WorkspacePageHeader electron={isElectron}>{header}</WorkspacePageHeader>
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <BotsState
-            title={bot.homeThreadMissing ? "This bot's home thread is missing" : "Loading…"}
+            title={bot.homeThreadMissing ? "This tot's home thread is missing" : "Loading…"}
           />
         </div>
       </div>

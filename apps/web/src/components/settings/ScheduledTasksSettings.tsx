@@ -1034,7 +1034,7 @@ function ScheduledTaskRow({
               gt`Not scheduled`
             )}
           </span>
-          {pausedBotName ? <span>{gt`Paused with bot ${{ name: pausedBotName }}`}</span> : null}
+          {pausedBotName ? <span>{gt`Paused with tot ${{ name: pausedBotName }}`}</span> : null}
           {task.checkCommand ? (
             <span>{gt`Runs when ${{ command: task.checkCommand }} prints`}</span>
           ) : null}
@@ -2615,7 +2615,7 @@ function ScheduledTaskEditorForm({
               </Label>
               <p id="scheduled-task-enabled-description" className="text-sm text-muted-foreground">
                 {pausedBot ? (
-                  gt`Paused with bot ${{ name: pausedBot.name }}`
+                  gt`Paused with tot ${{ name: pausedBot.name }}`
                 ) : (
                   <T>Disabled tasks stay saved but do not run.</T>
                 )}
