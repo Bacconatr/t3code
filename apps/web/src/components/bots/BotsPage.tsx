@@ -108,7 +108,7 @@ export function BotsPage({
                 <BotRouteComposer />
                 <BotsMorningCards />
                 <p className="text-sm text-muted-foreground">
-                  Or pick a bot to see your conversation.
+                  Or pick a tot to see your conversation.
                 </p>
                 {isMobile || !open ? (
                   <Button
@@ -119,7 +119,7 @@ export function BotsPage({
                       else setOpen(true);
                     }}
                   >
-                    Choose a bot
+                    Choose a tot
                   </Button>
                 ) : null}
               </div>

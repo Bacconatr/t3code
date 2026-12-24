@@ -3,11 +3,12 @@ import { conversationThreadHistory } from "@t3tools/client-runtime/state/thread-
 import { createBotChatProjector } from "@t3tools/client-runtime/state/bot-chat-rows";
 import {
   botChatHistoryStart,
+  botNeedsYou,
+  botThreadShellStatus,
   botWorkingLabel,
   shouldLoadEarlierBotChatHistory,
 } from "@t3tools/client-runtime/state/bot-conversation";
 import type { BotSummary, EnvironmentId } from "@t3tools/contracts";
-import { InfoIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
@@ -25,9 +26,11 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { BotAvatar, totMood, type TotMood } from "./BotAvatar";
 import { BotBrowserButton } from "./BotBrowserButton";
 import { BotsState } from "./BotsState";
 import { createBotTimelineFilter } from "./botTimeline";
+import { TotDecisions } from "./TotDecisions";
 import { useBotPreviewShortcuts } from "./useBotPreviewShortcuts";
 
 export function BotsBreadcrumb(props: { readonly botName: string | null }) {
@@ -117,29 +120,38 @@ export function BotChat(props: {
   }, [working]);
 
   const archived = shell?.archivedAt != null;
+  const mood = totMood({
+    status: botThreadShellStatus(shell, bot),
+    needsYou: shell !== null && botNeedsYou(shell),
+    paused: bot.paused,
+  });
   const header = useMemo(
     () => (
       <BotHeader
         bot={bot}
         environmentId={environmentId}
         archived={archived}
+        mood={mood}
         onOpenInfo={onOpenInfo}
         onUnarchived={onRunSettled}
       />
     ),
-    [archived, bot, environmentId, onOpenInfo, onRunSettled],
+    [archived, bot, environmentId, mood, onOpenInfo, onRunSettled],
   );
   const timelineEntries = useMemo(() => createBotTimelineFilter(items), [items]);
   const presentation = useMemo(
     () => ({
       header,
+      footer: <TotDecisions threadRef={threadRef} />,
+      composerPlaceholder: `Message ${bot.name}`,
+      hidesProjectControls: true,
       workingLabel,
       timelineEntries,
       queuedRunIds: new Set(
         items.flatMap((item) => (item.kind === "you" && item.runId !== null ? [item.runId] : [])),
       ),
     }),
-    [header, timelineEntries, workingLabel, items],
+    [bot.name, header, threadRef, timelineEntries, workingLabel, items],
   );
 
   if (shell === null) {
@@ -155,19 +167,29 @@ export function BotChat(props: {
     );
   }
   return (
-    <ChatView
-      environmentId={environmentId}
-      threadId={threadId}
-      routeKind="server"
-      presentation={presentation}
-    />
+    <div data-tot-chat className="contents">
+      <ChatView
+        environmentId={environmentId}
+        threadId={threadId}
+        routeKind="server"
+        presentation={presentation}
+      />
+    </div>
   );
 }
+
+const MOOD_LABELS = {
+  working: "Working",
+  "needs-you": "Needs you",
+  failed: "Hit a problem",
+  paused: "Paused",
+} as const;
 
 function BotHeader(props: {
   readonly bot: BotSummary;
   readonly environmentId: EnvironmentId;
   readonly archived: boolean;
+  readonly mood: TotMood;
   readonly onOpenInfo: () => void;
   readonly onUnarchived: () => void;
 }) {
@@ -187,21 +209,24 @@ function BotHeader(props: {
   };
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 pr-24">
-      <BotsBreadcrumb botName={props.bot.name} />
+      <button
+        type="button"
+        aria-label={`About ${props.bot.name}`}
+        className="flex min-w-0 items-center gap-2 rounded-full bg-accent/60 py-1 pr-4 pl-2 hover:bg-accent"
+        onClick={props.onOpenInfo}
+      >
+        <BotAvatar name={props.bot.name} size="sm" mood={props.mood} />
+        <h1 className="min-w-0 truncate font-medium text-sm">{props.bot.name}</h1>
+        {props.mood === "idle" ? null : (
+          <span className="shrink-0 text-muted-foreground text-xs">{MOOD_LABELS[props.mood]}</span>
+        )}
+      </button>
       {props.archived ? (
         <Button size="sm" variant="outline" disabled={unarchiving} onClick={() => void unarchive()}>
           {unarchiving ? "Unarchiving…" : "Unarchive"}
         </Button>
       ) : null}
       <BotBrowserButton environmentId={props.environmentId} threadId={props.bot.homeThreadId} />
-      <Button
-        aria-label={`About ${props.bot.name}`}
-        size="icon-sm"
-        variant="ghost"
-        onClick={props.onOpenInfo}
-      >
-        <InfoIcon />
-      </Button>
     </div>
   );
 }

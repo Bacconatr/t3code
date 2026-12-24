@@ -3008,9 +3008,12 @@ export default function ChatView(props: ChatViewProps) {
   };
   const addOpenItemsSurfaceStable = useStableCallback(addOpenItemsSurface);
   const activeOpenItems = activeThreadShell?.openItems;
+  const footerShowsOpenItems = presentation?.footer !== undefined;
+  const hidesProjectControls = presentation?.hidesProjectControls === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes unresolved items with the external right-panel store
   useEffect(() => {
-    if (embedded || activeThreadRef === null || activeOpenItems === undefined) return;
+    if (footerShowsOpenItems || embedded || activeThreadRef === null) return;
+    if (activeOpenItems === undefined) return;
     useRightPanelStore
       .getState()
       .syncOpenItems(
@@ -3018,7 +3021,7 @@ export default function ChatView(props: ChatViewProps) {
         [...openItemIds(activeOpenItems)],
         !shouldUsePlanSidebarSheet,
       );
-  }, [activeOpenItems, activeThreadRef, embedded, shouldUsePlanSidebarSheet]);
+  }, [activeOpenItems, activeThreadRef, embedded, footerShowsOpenItems, shouldUsePlanSidebarSheet]);
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,
@@ -4161,7 +4164,8 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      showThreadPanelControl={!inlineRightPanelOwnsTitleBar && !hidesProjectControls}
+      showTerminalControl={!hidesProjectControls}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -4241,7 +4245,9 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+            {inlineRightPanelOwnsTitleBar && !hidesProjectControls
+              ? threadPanelHeaderControl
+              : null}
             {presentation?.header ?? (
               <ChatHeader
                 activeThreadEnvironmentId={activeThread.environmentId}
@@ -4376,7 +4382,16 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    presentation?.footer === undefined ? (
+                      timelineFooter
+                    ) : (
+                      <>
+                        {timelineFooter}
+                        {presentation.footer}
+                      </>
+                    )
+                  }
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} />
@@ -4534,6 +4549,7 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                idlePlaceholder={presentation?.composerPlaceholder}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
@@ -4817,7 +4833,10 @@ export default function ChatView(props: ChatViewProps) {
                   canWriteSourceControl={canWriteSourceControl}
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
-
+              </>
+            )}
+            {embedded || hidesProjectControls ? null : (
+              <>
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}

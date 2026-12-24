@@ -8,4 +8,9 @@ export interface ChatViewPresentation {
   readonly timelineEntries: (entries: ReadonlyArray<TimelineEntry>) => ReadonlyArray<TimelineEntry>;
   readonly workingLabel: string | null;
   readonly queuedRunIds: ReadonlySet<RunId>;
+  /** Drawn at the end of the chat. It shows the open items, so their side panel stays shut. */
+  readonly footer?: ReactNode;
+  readonly composerPlaceholder?: string;
+  /** Leaves out the project controls: the details card and the terminal. */
+  readonly hidesProjectControls?: boolean;
 }

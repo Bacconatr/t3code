@@ -3,7 +3,7 @@ import {
   mainViewEntries,
   type MainViewBotEntry,
 } from "@t3tools/client-runtime/state/bot-conversation";
-import { countOpenItems } from "@t3tools/client-runtime/state/open-items";
+import { countOpenItems, groupOpenItems } from "@t3tools/client-runtime/state/open-items";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { n, part, plural, useGT, useMessages } from "gt-react";
@@ -27,7 +27,7 @@ import type { SidebarRouteReveal } from "../sidebar/routeReveal";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarGroup, useSidebar } from "../ui/sidebar";
-import { BotAvatar } from "./BotAvatar";
+import { BotAvatar, totMood } from "./BotAvatar";
 import { useBotsData } from "./BotsDataProvider";
 import { BotsState } from "./BotsState";
 import { parseBotsSearch, resolveBotSelection } from "./botNavigation";
@@ -121,7 +121,7 @@ export function BotsSidebar() {
                 {gt`Threads`}
               </Button>
               <span className="min-w-0 truncate text-sm font-medium">
-                {needsYouCount > 0 ? gt`Tots · ${{ count: needsYouCount }} need you` : gt`Tots`}
+                {needsYouCount > 0 ? gt`Tots · ${{ count: needsYouCount }} waiting` : gt`Tots`}
               </span>
             </div>
             <SidebarThreadHeader
@@ -208,23 +208,27 @@ function BotListItem({
   const gt = useGT();
   const m = useMessages();
   const now = useNowMinute();
-  const working = botThreadShellStatus(shell, bot) === "working";
+  const status = botThreadShellStatus(shell, bot);
+  const working = status === "working";
   const quiet = attention === null;
   const error = shell?.source.lastError?.trim();
+  const openItems = groupOpenItems(shell?.openItems ?? []).open;
   const detail =
     attention === "needs-you"
       ? shell?.hasPendingApprovals
         ? gt`Needs approval`
         : shell?.hasPendingUserInput
           ? gt`Needs input`
-          : gt`${plural({ count: countOpenItems(shell?.openItems) }, { one: part`${n} open item`, other: part`${n} open items` })}`
+          : openItems.length === 1
+            ? openItems[0]!.title
+            : gt`${plural({ count: countOpenItems(shell?.openItems) }, { one: part`${n} open item`, other: part`${n} open items` })}`
       : attention === "failed"
         ? error
           ? gt`Failed · ${{ error }}`
           : gt`Failed`
         : attention === "unread"
           ? (bot.lastReply?.text ?? gt`Unread reply`)
-          : null;
+          : (bot.lastReply?.text ?? null);
   const name = bot.paused ? gt`${{ name: bot.name }} · paused` : bot.name;
   const time = working
     ? gt`working…`
@@ -258,18 +262,22 @@ function BotListItem({
         aria-label={[name, environmentLabel, detail, time].filter(Boolean).join(", ")}
         className={cn(
           "flex w-full min-w-0 gap-3 rounded-md px-3 text-left hover:bg-accent/60",
-          quiet ? "items-center py-1" : "items-start py-2",
+          "items-center py-2",
           selected && "bg-accent",
         )}
         onClick={onSelect}
       >
-        <BotAvatar name={bot.name} size={quiet ? "xs" : "sm"} />
+        <BotAvatar
+          name={bot.name}
+          size="lg"
+          mood={totMood({ status, needsYou: attention === "needs-you", paused: bot.paused })}
+        />
         <span className="min-w-0 flex-1">
           <span className="flex min-h-5 items-center gap-2">
             <span
               className={cn(
                 "min-w-0 flex-1 truncate text-sm",
-                quiet ? "text-muted-foreground" : "text-foreground",
+                quiet ? "text-foreground" : "font-semibold text-foreground",
               )}
             >
               {name}
@@ -278,7 +286,14 @@ function BotListItem({
             {time ? <span className="shrink-0 text-xs text-muted-foreground">{time}</span> : null}
           </span>
           {detail !== null ? (
-            <span className="block truncate text-xs text-foreground">{detail}</span>
+            <span
+              className={cn(
+                "line-clamp-2 text-xs",
+                quiet ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {detail}
+            </span>
           ) : null}
         </span>
       </button>
