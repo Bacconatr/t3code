@@ -1,14 +1,16 @@
+import { mainViewEntries } from "@t3tools/client-runtime/state/bot-conversation";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
+import { useVisibleThreadShells } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
-import { Button } from "../ui/button";
-import { SidebarInset, useSidebar } from "../ui/sidebar";
+import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { resolveBotSelection } from "./botNavigation";
 import { refreshEnvironmentBots } from "./useEnvironmentBots";
 import { useBotsData } from "./BotsDataProvider";
+import { BotListItem } from "./BotsSidebar";
 import { BotsState } from "./BotsState";
 import { BotChat, BotsBreadcrumb } from "./BotChat";
 import { BotInfoSheet } from "./BotInfoSheet";
@@ -22,7 +24,6 @@ export function BotsPage({
   readonly botId: string | undefined;
   readonly environmentId: string | undefined;
 }) {
-  const { isMobile, open, setOpen, setOpenMobile } = useSidebar();
   const { environments, isReady } = useEnvironments();
   const { bots, queries } = useBotsData();
   useEffect(() => {
@@ -105,23 +106,9 @@ export function BotsPage({
           <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
             {bots.length > 0 && !botId ? (
               <div className="flex max-h-full w-full flex-col items-center gap-3 overflow-y-auto p-4">
+                <TotRoster />
                 <BotRouteComposer />
                 <BotsMorningCards />
-                <p className="text-sm text-muted-foreground">
-                  Or pick a tot to see your conversation.
-                </p>
-                {isMobile || !open ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (isMobile) setOpenMobile(true);
-                      else setOpen(true);
-                    }}
-                  >
-                    Choose a tot
-                  </Button>
-                ) : null}
               </div>
             ) : (
               pageState
@@ -140,5 +127,32 @@ export function BotsPage({
         />
       ) : null}
     </SidebarInset>
+  );
+}
+
+/** Every tot on the landing page: on a phone the sidebar that lists them is closed. */
+function TotRoster() {
+  const { bots, queries } = useBotsData();
+  const threads = useVisibleThreadShells();
+  const navigate = useNavigate();
+  const entries = mainViewEntries({ threads, bots }).filter((entry) => entry.kind === "bot");
+  return (
+    <ul className="w-full max-w-xl">
+      {entries.map((entry) => (
+        <BotListItem
+          key={`${entry.environmentId}:${entry.bot.id}`}
+          entry={entry}
+          selected={false}
+          environmentLabel={undefined}
+          refresh={queries.find((query) => query.environmentId === entry.environmentId)?.refresh}
+          onSelect={() =>
+            void navigate({
+              to: "/bots",
+              search: { env: entry.environmentId, bot: entry.bot.id },
+            })
+          }
+        />
+      ))}
+    </ul>
   );
 }

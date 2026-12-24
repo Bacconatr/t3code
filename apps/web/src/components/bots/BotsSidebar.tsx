@@ -192,7 +192,7 @@ export function BotsSidebar() {
   );
 }
 
-function BotListItem({
+export function BotListItem({
   entry: { bot, shell, attention, activityAt, environmentId },
   selected,
   environmentLabel,
